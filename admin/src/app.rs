@@ -88,7 +88,9 @@ impl Response {
             ),
             ("X-Content-Type-Options", "nosniff"),
             ("X-Frame-Options", "DENY"),
-            ("Referrer-Policy", "no-referrer"),
+            // Not "no-referrer": browsers then send `Origin: null` on form
+            // POSTs and same_origin() refuses every form.
+            ("Referrer-Policy", "same-origin"),
             ("Cache-Control", "no-store"),
         ] {
             self.headers.push((name, value.into()));
@@ -177,7 +179,7 @@ impl App {
                     return Response::redirect("/");
                 }
                 self.refresh_setup_code(now);
-                let token = random_token();
+                let token = reusable_form_token(request);
                 Response::html(200, html::setup(lang, &token, None)).cookie(
                     FORM_COOKIE,
                     &token,
@@ -189,7 +191,7 @@ impl App {
                 if !self.passwords.is_set() {
                     return Response::redirect("/setup");
                 }
-                let token = random_token();
+                let token = reusable_form_token(request);
                 Response::html(200, html::login(lang, &token, None)).cookie(
                     FORM_COOKIE,
                     &token,
@@ -739,6 +741,15 @@ pub fn same_origin(request: &Request) -> bool {
     }
 }
 
+/// The browser's form cookie, or a new one. Browsers may load a page twice
+/// (prerendering, reloads in other tabs); a new token on every load would
+/// leave the shown form with a token that no longer matches the cookie.
+fn reusable_form_token(request: &Request) -> String {
+    cookie(request, FORM_COOKIE)
+        .filter(|t| t.len() == 64 && t.bytes().all(|b| b.is_ascii_hexdigit()))
+        .unwrap_or_else(random_token)
+}
+
 /// Pre-login forms: the hidden field must equal the form cookie.
 fn form_token(request: &Request, form: &[(String, String)]) -> Option<String> {
     let cookie = cookie(request, FORM_COOKIE)?;
@@ -900,6 +911,37 @@ mod tests {
         );
         assert!(text(&reply).contains("Das Passwort ist gespeichert."));
         set_cookie(&reply, SESSION_COOKIE).unwrap()
+    }
+
+    #[test]
+    fn referrer_policy_keeps_the_origin_of_form_posts() {
+        // With "no-referrer" browsers send `Origin: null`, and every form
+        // would be rejected by same_origin().
+        let reply = Response::redirect("/").with_security_headers();
+        let policy = header(&reply, "Referrer-Policy").unwrap();
+        assert!(
+            policy == "same-origin" || policy == "strict-origin",
+            "{policy}"
+        );
+    }
+
+    #[test]
+    fn reloading_a_form_keeps_its_token() {
+        let mut f = fixture();
+        let first = get(&mut f.app, "/setup", None);
+        let token = set_cookie(&first, FORM_COOKIE).unwrap();
+        let again = get(
+            &mut f.app,
+            "/setup",
+            Some(&format!("{FORM_COOKIE}={token}")),
+        );
+        assert_eq!(
+            set_cookie(&again, FORM_COOKIE).as_deref(),
+            Some(token.as_str())
+        );
+        assert!(text(&again).contains(&token));
+        let forged = get(&mut f.app, "/setup", Some(&format!("{FORM_COOKIE}=kurz")));
+        assert_ne!(set_cookie(&forged, FORM_COOKIE).as_deref(), Some("kurz"));
     }
 
     #[test]
