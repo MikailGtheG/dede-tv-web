@@ -2,7 +2,9 @@
 //!
 //! Each request runs in its own thread; the app state sits behind a mutex.
 //! Film uploads stream to disk without holding the lock.
-use dede_tv_admin::app::{same_origin, App, Config, Request, Response, MAX_FORM_BYTES};
+use dede_tv_admin::app::{
+    same_origin, App, Config, Request, Response, LIVE_UPLOAD_MAX, MAX_FORM_BYTES,
+};
 use dede_tv_admin::{channels, html, media};
 use std::env;
 use std::io::Read;
@@ -49,11 +51,11 @@ fn upload_channel(path: &str) -> Option<u32> {
 }
 
 fn upload(app: &Mutex<App>, mut request: tiny_http::Request, envelope: Request, number: u32) {
-    let (csrf, dir, lang) = {
+    let (csrf, dir, lang, kept) = {
         let app = app.lock().unwrap();
         let lang = app.lang_now();
         let csrf = app.session_csrf(envelope.cookie.as_deref());
-        (csrf, app.upload_target(number), lang)
+        (csrf, app.upload_target(number), lang, app.media_kept())
     };
     let back = format!("/channels/{number}");
     let (Some(csrf), true) = (csrf, same_origin(&envelope)) else {
@@ -62,6 +64,13 @@ fn upload(app: &Mutex<App>, mut request: tiny_http::Request, envelope: Request, 
     let Some(dir) = dir else {
         return respond(request, redirect(format!("{back}?n=failed")));
     };
+    if !kept
+        && request
+            .body_length()
+            .is_none_or(|n| n as u64 > LIVE_UPLOAD_MAX)
+    {
+        return respond(request, redirect(format!("{back}?n=needs-install")));
+    }
     let Some(boundary) = header(&request, "Content-Type").and_then(|t| media::boundary(&t)) else {
         return respond(request, Response::forbidden(html::rejected(lang)));
     };

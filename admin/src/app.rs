@@ -17,6 +17,9 @@ use std::path::PathBuf;
 use std::time::Instant;
 
 pub const MAX_FORM_BYTES: usize = 8 * 1024;
+/// Without a data partition films live in memory, which the console's 128 MB
+/// memory limit also counts: only short films then.
+pub const LIVE_UPLOAD_MAX: u64 = 60 * 1024 * 1024;
 const SESSION_COOKIE: &str = "dede_session";
 const FORM_COOKIE: &str = "dede_form";
 const STYLE: &str = include_str!("../static/style.css");
@@ -290,6 +293,9 @@ impl App {
                 let Some((channel, films)) = self.channel_with_films(n) else {
                     return Response::html(404, html::rejected(lang));
                 };
+                let notice = notice.or_else(|| {
+                    (!self.media_kept()).then_some(Notice::Error(Text::UploadNeedsInstall))
+                });
                 Response::html(200, html::channel(lang, csrf, &channel, &films, notice))
             }
             ["language"] => Response::html(200, html::language(lang, csrf)),
@@ -377,6 +383,16 @@ impl App {
                 Response::redirect(&format!("{back}?n=failed"))
             }
         }
+    }
+
+    /// Films are kept on the dede-data partition (live-boot bind mount);
+    /// otherwise the TV runs from a CD or stick and they live in memory.
+    pub fn media_kept(&self) -> bool {
+        fs::read_to_string(&self.config.mounts)
+            .unwrap_or_default()
+            .lines()
+            .filter_map(|l| l.split_whitespace().nth(1))
+            .any(|target| target == "/srv/dede-tv" || target == "/srv/dede-tv/media")
     }
 
     fn install_disks(&self) -> Vec<install::Disk> {
@@ -770,6 +786,7 @@ fn notice_from_query(query: &str) -> Option<Notice> {
         "bad-name" => Some(Notice::Error(Text::UploadBadName)),
         "exists" => Some(Notice::Error(Text::UploadExists)),
         "failed" => Some(Notice::Error(Text::UploadFailed)),
+        "needs-install" => Some(Notice::Error(Text::UploadNeedsInstall)),
         "save-failed" => Some(Notice::Error(Text::SavingFailed)),
         _ => None,
     }
@@ -1308,6 +1325,16 @@ mod tests {
         let page = text(&get(&mut f.app, "/channels/5", Some(&cookie)));
         assert!(page.contains("a.mp4") && !page.contains("notes.txt"));
         assert!(page.contains(r#"enctype="multipart/form-data""#));
+        // Started from a CD: films would only live in memory.
+        assert!(page.contains("bis 60 MB") && !f.app.media_kept());
+        fs::write(
+            f.dir.join("mounts"),
+            "/dev/sda4 /srv/dede-tv ext4 rw,relatime 0 0\n",
+        )
+        .unwrap();
+        assert!(f.app.media_kept());
+        let page = text(&get(&mut f.app, "/channels/5", Some(&cookie)));
+        assert!(!page.contains("bis 60 MB"));
         let reply = post(
             &mut f.app,
             "/channels/5/films/delete",

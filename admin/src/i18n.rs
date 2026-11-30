@@ -107,6 +107,7 @@ pub enum Text {
     UploadBadName,
     UploadExists,
     UploadFailed,
+    UploadNeedsInstall,
     ConfigUnreadable,
     FilmDeleted,
     FolderFailed,
@@ -438,6 +439,9 @@ pub fn t(lang: Lang, text: Text) -> &'static str {
         (Lang::De, UploadFailed) => "Hochladen fehlgeschlagen. Ist genug Speicherplatz frei?",
         (Lang::Tr, UploadFailed) => "Yükleme başarısız. Yeterli boş alan var mı?",
         (Lang::En, UploadFailed) => "Upload failed. Is there enough free space?",
+        (Lang::De, UploadNeedsInstall) => "Der Fernseher läuft noch von CD, ISO-Datei oder USB-Stick. Dann passen nur kurze Filme (bis 60 MB) in den Arbeitsspeicher, und nach einem Neustart sind sie weg. Bitte zuerst unter „Fernseher und Diagnose“ auf eine Festplatte installieren.",
+        (Lang::Tr, UploadNeedsInstall) => "Televizyon hâlâ CD'den, ISO dosyasından veya USB bellekten çalışıyor. Bu durumda belleğe yalnızca kısa filmler (60 MB'a kadar) sığar ve yeniden başlatınca silinir. Lütfen önce „Televizyon ve tanılama“ altından bir sabit diske kurun.",
+        (Lang::En, UploadNeedsInstall) => "The TV still runs from a CD, an ISO file or a USB stick. Then only short films (up to 60 MB) fit into memory, and they are gone after a restart. Please install onto a disk first under “TV and diagnostics”.",
 
         (Lang::De, ConfigUnreadable) => "Die Senderliste auf dem Gerät ist nicht lesbar.",
         (Lang::Tr, ConfigUnreadable) => "Cihazdaki kanal listesi okunamıyor.",
