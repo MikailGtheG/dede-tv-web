@@ -385,6 +385,16 @@ impl App {
         }
     }
 
+    /// New or removed films reach the TV right away: the owner should not have
+    /// to know about "send to TV" after an upload.
+    pub fn send_films(&self, number: u32) -> Response {
+        let back = format!("/channels/{number}");
+        match self.channel_list() {
+            Ok(list) => self.submit(&list, &back, true),
+            Err(_) => Response::redirect(&format!("{back}?n=failed")),
+        }
+    }
+
     /// Films are kept on the dede-data partition (live-boot bind mount);
     /// otherwise the TV runs from a CD or stick and they live in memory.
     pub fn media_kept(&self) -> bool {
@@ -684,7 +694,7 @@ impl App {
                             "dede-tv-admin: film deleted in channel {} from {}",
                             channel.number, request.remote
                         );
-                        Response::redirect(&format!("{back}?n=film-deleted"))
+                        self.send_films(channel.number)
                     }
                     Err(_) => Response::redirect(&format!("{back}?n=failed")),
                 }
@@ -1341,10 +1351,11 @@ mod tests {
             &cookie,
             &format!("csrf={csrf}&film=a.mp4"),
         );
-        assert_eq!(
-            header(&reply, "Location"),
-            Some("/channels/5?n=film-deleted")
-        );
+        // The TV learns about it right away.
+        assert!(header(&reply, "Location")
+            .unwrap()
+            .ends_with("?back=/channels/5"));
+        assert_eq!(pending_request(&f)["refresh"], true);
         assert!(!f.dir.join("media/film/a.mp4").exists());
         let reply = post(
             &mut f.app,

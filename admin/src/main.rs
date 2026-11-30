@@ -82,7 +82,7 @@ fn upload(app: &Mutex<App>, mut request: tiny_http::Request, envelope: Request, 
                 stored.len(),
                 envelope.remote
             );
-            "uploaded"
+            return respond(request, app.lock().unwrap().send_films(number));
         }
         Err(media::UploadError::Forbidden) => {
             return respond(request, Response::forbidden(html::rejected(lang)))
