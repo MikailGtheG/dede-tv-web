@@ -69,6 +69,9 @@ fn upload(app: &Mutex<App>, mut request: tiny_http::Request, envelope: Request, 
             .body_length()
             .is_none_or(|n| n as u64 > LIVE_UPLOAD_MAX)
     {
+        // Read the body first: closing a connection with unread data resets it,
+        // and the browser would show an error instead of the hint.
+        let _ = std::io::copy(request.as_reader(), &mut std::io::sink());
         return respond(request, redirect(format!("{back}?n=needs-install")));
     }
     let Some(boundary) = header(&request, "Content-Type").and_then(|t| media::boundary(&t)) else {
