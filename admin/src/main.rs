@@ -141,6 +141,9 @@ fn main() {
         tailscale_config: PathBuf::from(setting("DEDE_TS_CONFIG", "/etc/dede-tv/tailscale.conf")),
         update_state: PathBuf::from(setting("DEDE_UPDATE_STATE", "/etc/dede-tv/update.conf")),
         version_file: PathBuf::from(setting("DEDE_VERSION_FILE", "/usr/share/dede-tv/version")),
+        install_state: PathBuf::from(setting("DEDE_INSTALL_STATE", "/run/dede-tv/install.conf")),
+        sys_block: PathBuf::from(setting("DEDE_SYS_BLOCK", "/sys/block")),
+        mounts: PathBuf::from(setting("DEDE_MOUNTS", "/proc/self/mounts")),
         remote_config: PathBuf::from(setting("DEDE_REMOTE_CONFIG", "/etc/dede-tv/remote.conf")),
     })));
     let server = match tiny_http::Server::http(&listen) {

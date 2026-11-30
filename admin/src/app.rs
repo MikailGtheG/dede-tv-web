@@ -7,6 +7,7 @@ use crate::auth::{
 use crate::channels::{self, Channel};
 use crate::html::{self, Notice};
 use crate::i18n::{Lang, Text};
+use crate::install;
 use crate::media;
 use crate::remote;
 use crate::update;
@@ -30,6 +31,9 @@ pub struct Config {
     pub tailscale_config: PathBuf,
     pub update_state: PathBuf,
     pub version_file: PathBuf,
+    pub install_state: PathBuf,
+    pub sys_block: PathBuf,
+    pub mounts: PathBuf,
     pub media_root: PathBuf,
 }
 
@@ -292,6 +296,10 @@ impl App {
                 Response::html(200, html::iptv(lang, csrf, host.as_deref(), None))
             }
             ["system"] => Response::html(200, html::system(lang, csrf, notice)),
+            ["install"] => {
+                let started = query_value(&request.query, "n").as_deref() == Some("started");
+                Response::html(200, self.install_page(lang, csrf, started, notice))
+            }
             ["updates"] => {
                 let state = update::read(&self.config.update_state, &self.config.version_file);
                 let started = query_value(&request.query, "n").as_deref() == Some("started");
@@ -369,6 +377,22 @@ impl App {
         }
     }
 
+    fn install_disks(&self) -> Vec<install::Disk> {
+        let mounts = fs::read_to_string(&self.config.mounts).unwrap_or_default();
+        install::disks(&self.config.sys_block, &mounts)
+    }
+
+    fn install_page(
+        &self,
+        lang: Lang,
+        csrf: &str,
+        started: bool,
+        notice: Option<Notice>,
+    ) -> String {
+        let state = install::read_state(&self.config.install_state);
+        html::install(lang, csrf, &self.install_disks(), &state, started, notice)
+    }
+
     fn queued(
         &self,
         queued: std::io::Result<String>,
@@ -425,6 +449,34 @@ impl App {
                 request,
                 "WireGuard device",
             );
+        }
+        if parts.as_slice() == ["install"] {
+            let disk = field(form, "disk");
+            let offered = self.install_disks().iter().any(|d| d.name == disk);
+            if !offered || field(form, "confirm") != "1" {
+                return Response::html(
+                    200,
+                    self.install_page(
+                        lang,
+                        csrf,
+                        false,
+                        Some(Notice::Error(Text::InstNeedConfirm)),
+                    ),
+                );
+            }
+            return match apply::submit_install(&self.config.state_dir, disk) {
+                Ok(_) => {
+                    eprintln!(
+                        "dede-tv-admin: installation to {disk} requested from {}",
+                        request.remote
+                    );
+                    Response::redirect("/install?n=started")
+                }
+                Err(e) => {
+                    eprintln!("dede-tv-admin: cannot queue change: {e}");
+                    Response::redirect("/install?n=save-failed")
+                }
+            };
         }
         if let ["updates", action] = parts.as_slice() {
             let kind = match *action {
@@ -829,6 +881,9 @@ mod tests {
             tailscale_config: dir.join("tailscale.conf"),
             update_state: dir.join("update.conf"),
             version_file: dir.join("version"),
+            install_state: dir.join("install.conf"),
+            sys_block: dir.join("sys-block"),
+            mounts: dir.join("mounts"),
             media_root: dir.join("media"),
         });
         Fixture { app, dir }
@@ -1507,7 +1562,10 @@ mod tests {
         let report = serde_json::json!({"units": {"tv": "active", "guard": "failed",
             "console": "active", "tailscale": "inactive", "wireguard": "<b>"},
             "failed": ["dede-tv-guard.service"], "uptime_s": 7384,
-            "media_free_mb": 20480, "media_total_mb": 51200, "system": "Debian <13>"});
+            "media_free_mb": 20480, "media_total_mb": 51200, "system": "Debian <13>",
+            "boot": {"version": "0.1.0-test.2", "medium": "cd", "kept": false},
+            "films": [{"file": "dedeneu/Test <Film>.mp4", "seconds": 7.5}],
+            "log": ["[ 12.5] tv dede-kodi: started", "<script>x</script>"]});
         fs::write(
             results.join(format!("{id}.json")),
             serde_json::json!({"id": id, "ok": true, "report": report}).to_string(),
@@ -1523,6 +1581,12 @@ mod tests {
             "20.0 GB frei von 50.0 GB",
             "Debian &lt;13&gt;",
             "dede-tv-guard.service",
+            "0.1.0-test.2",
+            "nichts wird dauerhaft gespeichert",
+            "dedeneu/Test &lt;Film&gt;.mp4",
+            "7.5 Sekunden",
+            "dede-kodi: started",
+            "&lt;script&gt;",
         ] {
             assert!(shown.contains(expected), "{expected}");
         }
@@ -1587,6 +1651,72 @@ mod tests {
             &format!("csrf={csrf}"),
         );
         assert_eq!(unknown.status, 404);
+    }
+
+    #[test]
+    fn install_page_offers_free_disks_and_needs_confirmation() {
+        let mut f = fixture();
+        let (cookie, csrf) = signed_in(&mut f);
+        let disk = f.dir.join("sys-block/sda/device");
+        fs::create_dir_all(&disk).unwrap();
+        fs::write(f.dir.join("sys-block/sda/size"), "62914560\n").unwrap();
+        fs::write(disk.join("model"), "VBOX HARDDISK").unwrap();
+        fs::write(
+            f.dir.join("mounts"),
+            "/dev/sr0 /run/live/medium iso9660 ro 0 0\n",
+        )
+        .unwrap();
+        assert!(text(&get(&mut f.app, "/system", Some(&cookie))).contains("href=\"/install\""));
+        let page = text(&get(&mut f.app, "/install", Some(&cookie)));
+        assert!(page.contains("value=\"sda\"") && page.contains("VBOX HARDDISK (32 GB)"));
+        let refused = text(&post(
+            &mut f.app,
+            "/install",
+            &cookie,
+            &format!("csrf={csrf}&disk=sda"),
+        ));
+        assert!(refused.contains("role=\"alert\""));
+        let unknown = text(&post(
+            &mut f.app,
+            "/install",
+            &cookie,
+            &format!("csrf={csrf}&disk=sdb&confirm=1"),
+        ));
+        assert!(unknown.contains("role=\"alert\""));
+        assert!(fs::read_dir(f.dir.join("state/requests")).is_err());
+        let reply = post(
+            &mut f.app,
+            "/install",
+            &cookie,
+            &format!("csrf={csrf}&disk=sda&confirm=1"),
+        );
+        assert_eq!(header(&reply, "Location"), Some("/install?n=started"));
+        let request = pending_request(&f);
+        assert_eq!(
+            (request["kind"].as_str(), request["disk"].as_str()),
+            (Some("install"), Some("sda"))
+        );
+
+        fs::write(
+            f.dir.join("install.conf"),
+            "INSTALL_STATE=copying\nINSTALL_PROGRESS=35\n",
+        )
+        .unwrap();
+        let page = text(&get(&mut f.app, "/install", Some(&cookie)));
+        assert!(
+            page.contains("35 %")
+                && page.contains("refresh")
+                && !page.contains("<form method=\"post\" action=\"/install\"")
+        );
+        fs::write(f.dir.join("install.conf"), "INSTALL_STATE=done\n").unwrap();
+        let page = text(&get(&mut f.app, "/install", Some(&cookie)));
+        assert!(page.contains("entfernen") && page.contains("/system/reboot"));
+        fs::write(
+            f.dir.join("install.conf"),
+            "INSTALL_STATE=failed\nINSTALL_MESSAGE=target-too-small\n",
+        )
+        .unwrap();
+        assert!(text(&get(&mut f.app, "/install", Some(&cookie))).contains("zu klein"));
     }
 
     #[test]
