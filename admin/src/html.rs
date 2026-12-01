@@ -1,5 +1,6 @@
 //! Server-rendered pages. Every dynamic value goes through `escape`.
 use crate::i18n::{t, Lang, Text};
+use std::fmt::Write;
 
 pub fn escape(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
@@ -827,17 +828,16 @@ pub fn install(
             if disks.is_empty() {
                 format!("{failed}<p>{}</p>", escape(t(lang, Text::InstNone)))
             } else {
-                let options: String = disks
-                    .iter()
-                    .map(|d| {
-                        format!(
-                            r#"<label class="choice"><input type="radio" name="disk" value="{name}" required> {name} – {model} ({size:.0} GB)</label>"#,
-                            name = escape(&d.name),
-                            model = escape(&d.model),
-                            size = d.bytes as f64 / 1e9
-                        )
-                    })
-                    .collect();
+                let mut options = String::new();
+                for d in disks {
+                    let _ = write!(
+                        options,
+                        r#"<label class="choice"><input type="radio" name="disk" value="{name}" required> {name} – {model} ({size:.0} GB)</label>"#,
+                        name = escape(&d.name),
+                        model = escape(&d.model),
+                        size = d.bytes as f64 / 1e9
+                    );
+                }
                 format!(
                     r#"{failed}<form method="post" action="/install">{token}
 <p>{choose}</p>{options}
