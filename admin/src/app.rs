@@ -397,12 +397,34 @@ impl App {
 
     /// Films are kept on the dede-data partition (live-boot bind mount);
     /// otherwise the TV runs from a CD or stick and they live in memory.
+    ///
+    /// The console's own sandbox bind-mounts the media folder, so a mount at
+    /// that path alone proves nothing: the filesystem of the closest mount
+    /// above it decides (overlay or tmpfs = memory).
     pub fn media_kept(&self) -> bool {
-        fs::read_to_string(&self.config.mounts)
-            .unwrap_or_default()
-            .lines()
-            .filter_map(|l| l.split_whitespace().nth(1))
-            .any(|target| target == "/srv/dede-tv" || target == "/srv/dede-tv/media")
+        const MEDIA: &str = "/srv/dede-tv/media";
+        let mounts = fs::read_to_string(&self.config.mounts).unwrap_or_default();
+        let mut closest: Option<(&str, &str)> = None;
+        for line in mounts.lines() {
+            let mut fields = line.split_whitespace().skip(1);
+            let (Some(target), Some(fstype)) = (fields.next(), fields.next()) else {
+                continue;
+            };
+            let covers = target == "/"
+                || MEDIA == target
+                || MEDIA
+                    .strip_prefix(target)
+                    .is_some_and(|r| r.starts_with('/'));
+            if covers && closest.is_none_or(|(t, _)| target.len() >= t.len()) {
+                closest = Some((target, fstype));
+            }
+        }
+        closest.is_some_and(|(_, fstype)| {
+            !matches!(
+                fstype,
+                "overlay" | "tmpfs" | "ramfs" | "squashfs" | "iso9660"
+            )
+        })
     }
 
     fn install_disks(&self) -> Vec<install::Disk> {
@@ -1337,9 +1359,17 @@ mod tests {
         assert!(page.contains(r#"enctype="multipart/form-data""#));
         // Started from a CD: films would only live in memory.
         assert!(page.contains("bis 60 MB") && !f.app.media_kept());
+        // The console's sandbox bind-mounts the media folder from memory.
         fs::write(
             f.dir.join("mounts"),
-            "/dev/sda4 /srv/dede-tv ext4 rw,relatime 0 0\n",
+            "overlay / overlay rw 0 0\noverlay /srv/dede-tv/media overlay rw 0 0\n",
+        )
+        .unwrap();
+        assert!(!f.app.media_kept());
+        fs::write(
+            f.dir.join("mounts"),
+            "overlay / overlay rw 0 0\n/dev/sda4 /srv/dede-tv ext4 rw,relatime 0 0\n\
+             /dev/sda4 /srv/dede-tv/media ext4 rw,relatime 0 0\n",
         )
         .unwrap();
         assert!(f.app.media_kept());
