@@ -902,39 +902,38 @@ pub fn controls(
     state: &crate::controls::State,
     message: Option<Notice>,
 ) -> String {
-    let rows: String = crate::controls::ACTIONS
-        .iter()
-        .map(|action| {
-            let assigned = state.keys.get(*action);
-            let key = assigned
-                .map(|code| escape(&crate::controls::key_name(*code)))
-                .unwrap_or_else(|| format!("<em>{}</em>", escape(t(lang, Text::CtlNone))));
-            let clear = if assigned.is_some() {
-                post_button(
-                    "/controls/clear",
-                    csrf,
-                    &[("action", action)],
-                    t(lang, Text::CtlClear),
-                    "link",
-                )
-            } else {
-                String::new()
-            };
-            format!(
-                "<tr><td>{}</td><td>{}</td><td>{}{}</td></tr>",
-                escape(&action_label(lang, action)),
-                key,
-                post_button(
-                    "/controls/learn",
-                    csrf,
-                    &[("action", action)],
-                    t(lang, Text::CtlLearn),
-                    ""
-                ),
-                clear
+    let mut rows = String::new();
+    for action in crate::controls::ACTIONS {
+        let assigned = state.keys.get(*action);
+        let key = assigned
+            .map(|code| escape(&crate::controls::key_name(*code)))
+            .unwrap_or_else(|| format!("<em>{}</em>", escape(t(lang, Text::CtlNone))));
+        let clear = if assigned.is_some() {
+            post_button(
+                "/controls/clear",
+                csrf,
+                &[("action", action)],
+                t(lang, Text::CtlClear),
+                "link",
             )
-        })
-        .collect();
+        } else {
+            String::new()
+        };
+        let _ = write!(
+            rows,
+            "<tr><td>{}</td><td>{}</td><td>{}{}</td></tr>",
+            escape(&action_label(lang, action)),
+            key,
+            post_button(
+                "/controls/learn",
+                csrf,
+                &[("action", action)],
+                t(lang, Text::CtlLearn),
+                ""
+            ),
+            clear
+        );
+    }
     let remote = state
         .device
         .as_deref()
