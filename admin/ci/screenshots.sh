@@ -27,24 +27,27 @@ jar="$work/jar"
 browser=$(command -v chromium || command -v chromium-browser || command -v google-chrome)
 
 lang=de-DE
-shot() { # name path [width height]
-  local name=$1 path=$2 w=${3:-430} h=${4:-1000}
+shot() { # name path [width height scale]
+  local name=$1 path=$2 w=${3:-430} h=${4:-1000} scale=${5:-2}
   curl -fs -b "$jar" "$url$path" -o "$work/html/$name.html"
   sed -i "s#href=\"/style.css\"#href=\"file://$here/static/style.css\"#" "$work/html/$name.html"
   LANGUAGE="${lang%%-*}" "$browser" --headless=new --no-sandbox --lang="$lang" --accept-lang="$lang" --disable-gpu --hide-scrollbars \
-    --force-device-scale-factor=2 --window-size="$w,$h" \
+    --force-device-scale-factor="$scale" --window-size="$w,$h" \
     --screenshot="$work/$name.png" "file://$work/html/$name.html" >/dev/null 2>&1
   echo "DEDE_ADMIN_SHOT: $name $(base64 -w0 "$work/$name.png")"
 }
 
 curl -fs -c "$jar" "$url/setup" -o /dev/null
 shot setup /setup 430 1000
+shot setup-desktop /setup 1920 1080 1
 form=$(awk '/dede_form/{print $7}' "$jar")
 code=$(cat "$work/run/setup-code")
 curl -fs -b "$jar" -c "$jar" -H "Origin: $url" --data-urlencode "form=$form" --data-urlencode "code=$code" \
   --data-urlencode "password=Beispiel-Passwort-1" --data-urlencode "repeat=Beispiel-Passwort-1" "$url/setup" -o /dev/null
 csrf=$(curl -fs -b "$jar" "$url/" | grep -o 'name="csrf" value="[0-9a-f]*"' | head -1 | cut -d'"' -f4)
 shot home / 430 800
+shot home-desktop / 1920 1080 1
+shot home-4k / 3840 2160 1
 shot channels /channels 430 900
 shot channel-new /channels/new 430 900
 shot channel-films /channels/5 430 1500
@@ -61,6 +64,7 @@ printf '2a0212340000000002112233fe445566 02 40 00 00   enp0s3\n' > "$work/if_ine
 printf 'ROUTER=vodafone\nNAME=opa.dedyn.io\nDYNDNS=on\n' > "$work/ipv6.conf"
 printf '{"state":"ok","answer":"good"}' > "$work/dyndns-status.json"
 shot ipv6-vodafone /remote/ipv6 430 2500
+shot ipv6-desktop /remote/ipv6 1920 1080 1
 printf 'ROUTER=fritzbox\nNAME=dede-tv.abcd1234.myfritz.net\nDYNDNS=off\n' > "$work/ipv6.conf"
 shot ipv6-fritzbox /remote/ipv6 430 1700
 loc=$(curl -fs -b "$jar" -H "Origin: $url" --data "csrf=$csrf&action=channel-up" -o /dev/null -w '%{redirect_url}' "$url/controls/learn")
