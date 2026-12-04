@@ -12,6 +12,7 @@ use crate::install;
 use crate::ipv6;
 use crate::media;
 use crate::remote;
+use crate::tv;
 use crate::update;
 use std::fs;
 use std::net::IpAddr;
@@ -26,6 +27,7 @@ const SESSION_COOKIE: &str = "dede_session";
 const FORM_COOKIE: &str = "dede_form";
 const STYLE: &str = include_str!("../static/style.css");
 const LOGO: &str = include_str!("../static/logo.svg");
+const TV_JS: &str = include_str!("../static/tv.js");
 
 pub struct Config {
     pub state_dir: PathBuf,
@@ -45,6 +47,10 @@ pub struct Config {
     pub sys_block: PathBuf,
     pub mounts: PathBuf,
     pub media_root: PathBuf,
+    /// dede-remote's socket for key presses from the browser.
+    pub press_socket: PathBuf,
+    /// dede-live's socket for the live picture.
+    pub live_socket: PathBuf,
 }
 
 pub struct Request {
@@ -74,6 +80,14 @@ impl Response {
         }
     }
 
+    pub fn empty(status: u16) -> Self {
+        Self {
+            status,
+            headers: Vec::new(),
+            body: Vec::new(),
+        }
+    }
+
     pub fn forbidden(body: String) -> Self {
         Self::html(403, body)
     }
@@ -98,7 +112,7 @@ impl Response {
         for (name, value) in [
             (
                 "Content-Security-Policy",
-                "default-src 'none'; style-src 'self'; img-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+                "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self'; img-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
             ),
             ("X-Content-Type-Options", "nosniff"),
             ("X-Frame-Options", "DENY"),
@@ -177,6 +191,11 @@ impl App {
                 status: 200,
                 headers: vec![("Content-Type", "text/css; charset=utf-8".into())],
                 body: STYLE.as_bytes().to_vec(),
+            },
+            ("GET", "/tv.js") => Response {
+                status: 200,
+                headers: vec![("Content-Type", "text/javascript; charset=utf-8".into())],
+                body: TV_JS.as_bytes().to_vec(),
             },
             ("GET", "/logo.svg") => Response {
                 status: 200,
@@ -277,6 +296,10 @@ impl App {
         media::channel_dir(&self.config.media_root, &channel.folder).ok()
     }
 
+    pub fn live_socket(&self) -> PathBuf {
+        self.config.live_socket.clone()
+    }
+
     pub fn lang_now(&self) -> Lang {
         self.lang()
     }
@@ -316,6 +339,7 @@ impl App {
                 });
                 Response::html(200, html::channel(lang, csrf, &channel, &films, notice))
             }
+            ["tv"] => Response::html(200, html::tv(lang, csrf, notice)),
             ["language"] => Response::html(200, html::language(lang, csrf)),
             ["controls"] => {
                 let state = controls::read(&self.config.remote_control_config);
@@ -587,6 +611,19 @@ impl App {
                 request,
                 "WireGuard device",
             );
+        }
+        if parts.as_slice() == ["tv", "key"] {
+            // The page's script asks for "js=1" and gets no page back.
+            let script = field(form, "js") == "1";
+            return match tv::press(&self.config.press_socket, field(form, "action")) {
+                Ok(()) if script => Response::empty(204),
+                Ok(()) => Response::redirect("/tv"),
+                Err(e) if e.kind() == std::io::ErrorKind::InvalidInput => {
+                    Response::html(400, html::rejected(lang))
+                }
+                Err(_) if script => Response::empty(503),
+                Err(_) => Response::redirect("/tv?n=tv-offline"),
+            };
         }
         if let ["controls", what] = parts.as_slice() {
             let action = field(form, "action");
@@ -944,6 +981,7 @@ fn notice_from_query(query: &str) -> Option<Notice> {
         "failed" => Some(Notice::Error(Text::UploadFailed)),
         "needs-install" => Some(Notice::Error(Text::UploadNeedsInstall)),
         "save-failed" => Some(Notice::Error(Text::SavingFailed)),
+        "tv-offline" => Some(Notice::Error(Text::TvOffline)),
         _ => None,
     }
 }
@@ -1073,6 +1111,8 @@ mod tests {
             sys_block: dir.join("sys-block"),
             mounts: dir.join("mounts"),
             media_root: dir.join("media"),
+            press_socket: dir.join("press.sock"),
+            live_socket: dir.join("live.sock"),
         });
         Fixture { app, dir }
     }
@@ -2136,5 +2176,75 @@ mod tests {
         );
         assert!(parse_form(b"a=%ZZ").is_empty());
         assert!(parse_form(&vec![b'a'; MAX_FORM_BYTES + 1]).is_empty());
+    }
+    #[test]
+    fn tv_remote_presses_keys_and_needs_a_session() {
+        let mut f = fixture();
+        assert_eq!(get(&mut f.app, "/tv", None).status, 303);
+        let (cookie, csrf) = signed_in(&mut f);
+        let page = text(&get(&mut f.app, "/tv", Some(&cookie)));
+        assert!(page.contains(r#"action="/tv/key""#) && page.contains(r#"src="/tv/frame.jpg""#));
+        assert!(page.contains(r#"<script src="/tv.js" defer></script>"#));
+        assert!(text(&get(&mut f.app, "/", Some(&cookie))).contains(r#"href="/tv""#));
+        let script = get(&mut f.app, "/tv.js", None).with_security_headers();
+        assert_eq!(
+            header(&script, "Content-Type"),
+            Some("text/javascript; charset=utf-8")
+        );
+        assert!(header(&script, "Content-Security-Policy")
+            .unwrap()
+            .contains("script-src 'self'; connect-src 'self'"));
+
+        // dede-remote not running: the page says so.
+        let reply = post(
+            &mut f.app,
+            "/tv/key",
+            &cookie,
+            &format!("csrf={csrf}&action=ok"),
+        );
+        assert_eq!(header(&reply, "Location"), Some("/tv?n=tv-offline"));
+        let reply = post(
+            &mut f.app,
+            "/tv/key",
+            &cookie,
+            &format!("csrf={csrf}&action=ok&js=1"),
+        );
+        assert_eq!(reply.status, 503);
+
+        let receiver = std::os::unix::net::UnixDatagram::bind(f.dir.join("press.sock")).unwrap();
+        let reply = post(
+            &mut f.app,
+            "/tv/key",
+            &cookie,
+            &format!("csrf={csrf}&action=channel-up&js=1"),
+        );
+        assert_eq!(reply.status, 204);
+        let reply = post(
+            &mut f.app,
+            "/tv/key",
+            &cookie,
+            &format!("csrf={csrf}&action=digit-0"),
+        );
+        assert_eq!(header(&reply, "Location"), Some("/tv"));
+        let mut buffer = [0; 64];
+        let n = receiver.recv(&mut buffer).unwrap();
+        assert_eq!(&buffer[..n], b"channel-up");
+        let n = receiver.recv(&mut buffer).unwrap();
+        assert_eq!(&buffer[..n], b"digit-0");
+        assert_eq!(
+            post(
+                &mut f.app,
+                "/tv/key",
+                &cookie,
+                &format!("csrf={csrf}&action=reboot")
+            )
+            .status,
+            400
+        );
+        assert_eq!(
+            post(&mut f.app, "/tv/key", &cookie, "csrf=wrong&action=ok&js=1").status,
+            403
+        );
+        assert_eq!(f.app.live_socket(), f.dir.join("live.sock"));
     }
 }

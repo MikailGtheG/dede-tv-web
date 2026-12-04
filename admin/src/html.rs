@@ -1139,6 +1139,72 @@ pub fn control_learned(lang: Lang, csrf: &str, key: &str, device: &str) -> Strin
     page(lang, Text::CtlTitle, &logout_form(lang, csrf), &body)
 }
 
+/// Remote in the browser with the live picture. Works without the script
+/// too (every button posts the form); /tv.js adds the moving picture, the
+/// keyboard and presses without reloading the page.
+pub fn tv(lang: Lang, csrf: &str, message: Option<Notice>) -> String {
+    let key = |action: &str, class: &str, content: &str| {
+        let label = escape(&action_label(lang, action));
+        format!(
+            r#"<button type="submit" name="action" value="{action}" class="{class}" aria-label="{label}" title="{label}">{content}</button>"#
+        )
+    };
+    let arrow = r#"<span class="arrow" aria-hidden="true"></span>"#;
+    let digits: String = (1..=9)
+        .chain([0])
+        .map(|n| key(&format!("digit-{n}"), "digit", &n.to_string()))
+        .collect();
+    let rocker = |up: &str, down: &str, title: Text| {
+        format!(
+            r#"<div class="rocker" role="group" aria-label="{t}">{}<span aria-hidden="true">{t}</span>{}</div>"#,
+            key(up, "", "+"),
+            key(down, "", "−"),
+            t = escape(t(lang, title)),
+        )
+    };
+    let body = format!(
+        r#"<p><a href="/">← {back}</a></p>
+<h1>{title}</h1>
+{notice}<p>{intro}</p>
+<div class="tv">
+<div class="view">
+<div class="screen">
+<img id="live" src="/tv/frame.jpg" width="640" height="360" alt="{picture}">
+<button type="button" class="screen-note" id="live-paused" hidden>{paused}</button>
+<p class="screen-note" id="live-offline" role="status" hidden>{offline}</p>
+</div>
+<p class="hint keys-hint">{keys}</p>
+</div>
+<form class="remote" id="remote" method="post" action="/tv/key">{csrf}
+<div class="dpad">{up}{left}{ok}{right}{down}</div>
+<div class="pair">{back_key}{mute}</div>
+<div class="pair">{volume}{channel}</div>
+<div class="digits">{digits}</div>
+</form>
+</div>
+<script src="/tv.js" defer></script>"#,
+        back = escape(t(lang, Text::Back)),
+        title = escape(t(lang, Text::TvTitle)),
+        notice = notice(lang, message),
+        intro = escape(t(lang, Text::TvIntro)),
+        picture = escape(t(lang, Text::TvPicture)),
+        paused = escape(t(lang, Text::TvPaused)),
+        offline = escape(t(lang, Text::TvOffline)),
+        csrf = hidden("csrf", csrf),
+        up = key("up", "up", arrow),
+        left = key("left", "left", arrow),
+        ok = key("ok", "ok", "OK"),
+        right = key("right", "right", arrow),
+        down = key("down", "down", arrow),
+        back_key = key("back", "wide", &escape(t(lang, Text::CtlBack))),
+        mute = key("mute", "wide", &escape(t(lang, Text::CtlMute))),
+        volume = rocker("volume-up", "volume-down", Text::TvVolume),
+        channel = rocker("channel-up", "channel-down", Text::TvChannel),
+        keys = escape(t(lang, Text::TvKeys)),
+    );
+    page(lang, Text::TvTitle, &logout_form(lang, csrf), &body)
+}
+
 pub fn home(lang: Lang, csrf: &str, message: Option<Notice>) -> String {
     let logout = format!(
         r#"<form method="post" action="/logout">{}<button class="link" type="submit">{}</button></form>"#,
@@ -1146,10 +1212,11 @@ pub fn home(lang: Lang, csrf: &str, message: Option<Notice>) -> String {
         escape(t(lang, Text::LogOut))
     );
     let body = format!(
-        "<h1>{}</h1>\n{}<p>{}</p>\n<nav class=\"rows\"><a class=\"row\" href=\"/channels\">{}</a><a class=\"row\" href=\"/iptv\">{}</a><a class=\"row\" href=\"/remote\">{}</a><a class=\"row\" href=\"/controls\">{}</a><a class=\"row\" href=\"/language\">{}</a><a class=\"row\" href=\"/updates\">{}</a><a class=\"row\" href=\"/system\">{}</a></nav>",
+        "<h1>{}</h1>\n{}<p>{}</p>\n<nav class=\"rows\"><a class=\"row\" href=\"/tv\">{}</a><a class=\"row\" href=\"/channels\">{}</a><a class=\"row\" href=\"/iptv\">{}</a><a class=\"row\" href=\"/remote\">{}</a><a class=\"row\" href=\"/controls\">{}</a><a class=\"row\" href=\"/language\">{}</a><a class=\"row\" href=\"/updates\">{}</a><a class=\"row\" href=\"/system\">{}</a></nav>",
         escape(t(lang, Text::HomeTitle)),
         notice(lang, message),
         escape(t(lang, Text::HomeIntro)),
+        escape(t(lang, Text::TvTitle)),
         escape(t(lang, Text::ChannelsTitle)),
         escape(t(lang, Text::IptvTitle)),
         escape(t(lang, Text::RemoteTitle)),

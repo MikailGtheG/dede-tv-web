@@ -5,7 +5,7 @@
 use dede_tv_admin::app::{
     same_origin, App, Config, Request, Response, LIVE_UPLOAD_MAX, MAX_FORM_BYTES,
 };
-use dede_tv_admin::{channels, html, media};
+use dede_tv_admin::{channels, html, media, tv};
 use std::env;
 use std::io::Read;
 use std::path::PathBuf;
@@ -100,6 +100,27 @@ fn upload(app: &Mutex<App>, mut request: tiny_http::Request, envelope: Request, 
     respond(request, redirect(format!("{back}?n={code}")));
 }
 
+/// The next frame of the TV picture; waits for dede-live without the lock.
+fn live_frame(app: &Mutex<App>, request: tiny_http::Request, envelope: &Request) {
+    let socket = {
+        let app = app.lock().unwrap();
+        app.session_csrf(envelope.cookie.as_deref())
+            .map(|_| app.live_socket())
+    };
+    let Some(socket) = socket else {
+        return respond(request, Response::empty(403));
+    };
+    let reply = match tv::frame(&socket) {
+        Ok(jpeg) => Response {
+            status: 200,
+            headers: vec![("Content-Type", "image/jpeg".into())],
+            body: jpeg,
+        },
+        Err(_) => Response::empty(503),
+    };
+    respond(request, reply);
+}
+
 fn serve(app: &Mutex<App>, mut request: tiny_http::Request) {
     let Some(remote) = request.remote_addr().map(|a| a.ip()) else {
         return;
@@ -118,6 +139,9 @@ fn serve(app: &Mutex<App>, mut request: tiny_http::Request) {
         remote,
         body: Vec::new(),
     };
+    if envelope.method == "GET" && envelope.path == "/tv/frame.jpg" {
+        return live_frame(app, request, &envelope);
+    }
     if envelope.method == "POST" {
         if let Some(number) = upload_channel(&envelope.path) {
             return upload(app, request, envelope, number);
@@ -167,6 +191,8 @@ fn main() {
             "DEDE_REMOTE_CONTROL_CONFIG",
             "/etc/dede-tv/remote-control.conf",
         )),
+        press_socket: PathBuf::from(setting("DEDE_REMOTE_PRESS", "/run/dede-remote/press.sock")),
+        live_socket: PathBuf::from(setting("DEDE_LIVE_SOCKET", "/run/dede-live/live.sock")),
     })));
     let server = match tiny_http::Server::http(&listen) {
         Ok(server) => Arc::new(server),

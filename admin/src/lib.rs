@@ -10,4 +10,5 @@ pub mod install;
 pub mod ipv6;
 pub mod media;
 pub mod remote;
+pub mod tv;
 pub mod update;
