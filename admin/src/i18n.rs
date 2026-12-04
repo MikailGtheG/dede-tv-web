@@ -206,6 +206,35 @@ pub enum Text {
     InstConfirm,
     InstStart,
     InstNeedConfirm,
+    CtlTitle,
+    CtlIntro,
+    CtlVolumeTitle,
+    CtlVolumeHint,
+    CtlStart,
+    CtlMax,
+    CtlSave,
+    CtlVolumeInvalid,
+    CtlKeysTitle,
+    CtlLearnHint,
+    CtlLearn,
+    CtlClear,
+    CtlClearAll,
+    CtlNone,
+    CtlRemote,
+    CtlLearned,
+    CtlNoKey,
+    CtlVolUp,
+    CtlVolDown,
+    CtlMute,
+    CtlChUp,
+    CtlChDown,
+    CtlUp,
+    CtlDown,
+    CtlLeft,
+    CtlRight,
+    CtlOk,
+    CtlBack,
+    CtlDigit,
     InstCopying,
     InstPartitioning,
     InstDone,
@@ -878,6 +907,122 @@ pub fn t(lang: Lang, text: Text) -> &'static str {
         (Lang::De, UpdInstallHint) => "Dauert einige Minuten. Danach startet der Fernseher einmal neu.",
         (Lang::Tr, UpdInstallHint) => "Birkaç dakika sürer. Ardından televizyon bir kez yeniden başlar.",
         (Lang::En, UpdInstallHint) => "Takes a few minutes. Then the TV restarts once.",
+
+        (Lang::De, CtlTitle) => "Fernbedienung und Lautstärke",
+        (Lang::Tr, CtlTitle) => "Kumanda ve ses",
+        (Lang::En, CtlTitle) => "Remote control and volume",
+
+        (Lang::De, CtlIntro) => "Nur Tasten, die hier zugeordnet sind, wirken. Die Maus- und Zeigerfunktion der Fernbedienung ist aus.",
+        (Lang::Tr, CtlIntro) => "Yalnızca burada atanan tuşlar çalışır. Kumandanın fare ve imleç işlevi kapalıdır.",
+        (Lang::En, CtlIntro) => "Only keys assigned here do anything. The remote's mouse and pointer function is off.",
+
+        (Lang::De, CtlVolumeTitle) => "Lautstärke",
+        (Lang::Tr, CtlVolumeTitle) => "Ses",
+        (Lang::En, CtlVolumeTitle) => "Volume",
+
+        (Lang::De, CtlVolumeHint) => "Stelle den Fernseher selbst einmal auf eine feste, gut hörbare Lautstärke. Danach regelt nur noch Dede TV.",
+        (Lang::Tr, CtlVolumeHint) => "Televizyonun kendisini bir kez sabit, iyi duyulan bir sese ayarlayın. Sonra sesi yalnızca Dede TV ayarlar.",
+        (Lang::En, CtlVolumeHint) => "Set the TV itself once to a fixed, clearly audible volume. From then on only Dede TV adjusts it.",
+
+        (Lang::De, CtlStart) => "Lautstärke nach dem Einschalten (%)",
+        (Lang::Tr, CtlStart) => "Açılıştaki ses (%)",
+        (Lang::En, CtlStart) => "Volume after switching on (%)",
+
+        (Lang::De, CtlMax) => "Höchste Lautstärke (%)",
+        (Lang::Tr, CtlMax) => "En yüksek ses (%)",
+        (Lang::En, CtlMax) => "Highest volume (%)",
+
+        (Lang::De, CtlSave) => "Speichern",
+        (Lang::Tr, CtlSave) => "Kaydet",
+        (Lang::En, CtlSave) => "Save",
+
+        (Lang::De, CtlVolumeInvalid) => "Bitte Zahlen eingeben: höchste Lautstärke 10 bis 100, Start nicht darüber.",
+        (Lang::Tr, CtlVolumeInvalid) => "Lütfen sayı girin: en yüksek ses 10 ile 100 arası, başlangıç bunu geçmesin.",
+        (Lang::En, CtlVolumeInvalid) => "Please enter numbers: highest volume 10 to 100, start not above it.",
+
+        (Lang::De, CtlKeysTitle) => "Tasten",
+        (Lang::Tr, CtlKeysTitle) => "Tuşlar",
+        (Lang::En, CtlKeysTitle) => "Keys",
+
+        (Lang::De, CtlLearnHint) => "Auf „Zuordnen“ tippen und innerhalb von 20 Sekunden die gewünschte Taste auf der Fernbedienung drücken.",
+        (Lang::Tr, CtlLearnHint) => "„Ata“ya dokunun ve 20 saniye içinde kumandada istediğiniz tuşa basın.",
+        (Lang::En, CtlLearnHint) => "Tap “Assign” and press the key on the remote within 20 seconds.",
+
+        (Lang::De, CtlLearn) => "Zuordnen",
+        (Lang::Tr, CtlLearn) => "Ata",
+        (Lang::En, CtlLearn) => "Assign",
+
+        (Lang::De, CtlClear) => "Entfernen",
+        (Lang::Tr, CtlClear) => "Kaldır",
+        (Lang::En, CtlClear) => "Remove",
+
+        (Lang::De, CtlClearAll) => "Alle Tasten entfernen",
+        (Lang::Tr, CtlClearAll) => "Tüm tuşları kaldır",
+        (Lang::En, CtlClearAll) => "Remove all keys",
+
+        (Lang::De, CtlNone) => "nicht belegt",
+        (Lang::Tr, CtlNone) => "atanmadı",
+        (Lang::En, CtlNone) => "not assigned",
+
+        (Lang::De, CtlRemote) => "Fernbedienung:",
+        (Lang::Tr, CtlRemote) => "Kumanda:",
+        (Lang::En, CtlRemote) => "Remote:",
+
+        (Lang::De, CtlLearned) => "Taste erkannt und zugeordnet:",
+        (Lang::Tr, CtlLearned) => "Tuş tanındı ve atandı:",
+        (Lang::En, CtlLearned) => "Key recognised and assigned:",
+
+        (Lang::De, CtlNoKey) => "Es wurde keine Taste gedrückt. Bitte noch einmal versuchen.",
+        (Lang::Tr, CtlNoKey) => "Hiçbir tuşa basılmadı. Lütfen tekrar deneyin.",
+        (Lang::En, CtlNoKey) => "No key was pressed. Please try again.",
+
+        (Lang::De, CtlVolUp) => "Lauter",
+        (Lang::Tr, CtlVolUp) => "Sesi aç",
+        (Lang::En, CtlVolUp) => "Louder",
+
+        (Lang::De, CtlVolDown) => "Leiser",
+        (Lang::Tr, CtlVolDown) => "Sesi kıs",
+        (Lang::En, CtlVolDown) => "Quieter",
+
+        (Lang::De, CtlMute) => "Ton aus/an",
+        (Lang::Tr, CtlMute) => "Sessiz",
+        (Lang::En, CtlMute) => "Mute",
+
+        (Lang::De, CtlChUp) => "Nächster Sender",
+        (Lang::Tr, CtlChUp) => "Sonraki kanal",
+        (Lang::En, CtlChUp) => "Next channel",
+
+        (Lang::De, CtlChDown) => "Vorheriger Sender",
+        (Lang::Tr, CtlChDown) => "Önceki kanal",
+        (Lang::En, CtlChDown) => "Previous channel",
+
+        (Lang::De, CtlUp) => "Pfeil hoch",
+        (Lang::Tr, CtlUp) => "Yukarı ok",
+        (Lang::En, CtlUp) => "Arrow up",
+
+        (Lang::De, CtlDown) => "Pfeil runter",
+        (Lang::Tr, CtlDown) => "Aşağı ok",
+        (Lang::En, CtlDown) => "Arrow down",
+
+        (Lang::De, CtlLeft) => "Pfeil links",
+        (Lang::Tr, CtlLeft) => "Sol ok",
+        (Lang::En, CtlLeft) => "Arrow left",
+
+        (Lang::De, CtlRight) => "Pfeil rechts",
+        (Lang::Tr, CtlRight) => "Sağ ok",
+        (Lang::En, CtlRight) => "Arrow right",
+
+        (Lang::De, CtlOk) => "OK / Senderliste",
+        (Lang::Tr, CtlOk) => "Tamam / kanal listesi",
+        (Lang::En, CtlOk) => "OK / channel list",
+
+        (Lang::De, CtlBack) => "Zurück",
+        (Lang::Tr, CtlBack) => "Geri",
+        (Lang::En, CtlBack) => "Back",
+
+        (Lang::De, CtlDigit) => "Ziffer",
+        (Lang::Tr, CtlDigit) => "Rakam",
+        (Lang::En, CtlDigit) => "Digit",
     }
 }
 

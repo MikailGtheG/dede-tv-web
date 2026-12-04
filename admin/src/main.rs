@@ -157,6 +157,10 @@ fn main() {
         sys_block: PathBuf::from(setting("DEDE_SYS_BLOCK", "/sys/block")),
         mounts: PathBuf::from(setting("DEDE_MOUNTS", "/proc/self/mounts")),
         remote_config: PathBuf::from(setting("DEDE_REMOTE_CONFIG", "/etc/dede-tv/remote.conf")),
+        remote_control_config: PathBuf::from(setting(
+            "DEDE_REMOTE_CONTROL_CONFIG",
+            "/etc/dede-tv/remote-control.conf",
+        )),
     })));
     let server = match tiny_http::Server::http(&listen) {
         Ok(server) => Arc::new(server),
