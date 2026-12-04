@@ -25,6 +25,7 @@ pub const LIVE_UPLOAD_MAX: u64 = 60 * 1024 * 1024;
 const SESSION_COOKIE: &str = "dede_session";
 const FORM_COOKIE: &str = "dede_form";
 const STYLE: &str = include_str!("../static/style.css");
+const LOGO: &str = include_str!("../static/logo.svg");
 
 pub struct Config {
     pub state_dir: PathBuf,
@@ -176,6 +177,17 @@ impl App {
                 status: 200,
                 headers: vec![("Content-Type", "text/css; charset=utf-8".into())],
                 body: STYLE.as_bytes().to_vec(),
+            },
+            ("GET", "/logo.svg") => Response {
+                status: 200,
+                headers: vec![("Content-Type", "image/svg+xml".into())],
+                body: LOGO.as_bytes().to_vec(),
+            },
+            // The tab icon cannot follow the page colours: the tint of light mode.
+            ("GET", "/favicon.svg") => Response {
+                status: 200,
+                headers: vec![("Content-Type", "image/svg+xml".into())],
+                body: LOGO.replace("currentColor", "#a8650a").into_bytes(),
             },
             ("GET", "/") => {
                 if !self.passwords.is_set() {
