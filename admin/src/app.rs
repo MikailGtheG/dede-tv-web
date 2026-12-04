@@ -328,9 +328,10 @@ impl App {
             }
             ["remote"] => {
                 let mut state = remote::read(&self.config.remote_config);
-                if state.endpoint.is_none() {
-                    // Suggest the IPv6 name (DynDNS or MyFRITZ!) for new devices.
-                    state.endpoint = self.ipv6_state().name.map(|n| format!("{n}:51820"));
+                // New devices use the IPv6 name (DynDNS or MyFRITZ!) once one
+                // is set: with DS-Lite an older address no longer reaches home.
+                if let Some(name) = self.ipv6_state().name {
+                    state.endpoint = Some(format!("{name}:51820"));
                 }
                 let home = request
                     .host
@@ -1590,7 +1591,13 @@ mod tests {
         )
         .unwrap();
         assert!(text(&get(&mut f.app, "/remote/ipv6", Some(&cookie))).contains("MyFRITZ!"));
-        // New WireGuard devices get the name as their suggested address.
+        // New WireGuard devices get the name as their suggested address,
+        // also over an address used for earlier devices.
+        fs::write(
+            f.dir.join("remote.conf"),
+            "WG_ENDPOINT=old.example.org:51820\n",
+        )
+        .unwrap();
         assert!(text(&get(&mut f.app, "/remote", Some(&cookie)))
             .contains(r#"value="dede-tv.abc.myfritz.net:51820""#));
 
