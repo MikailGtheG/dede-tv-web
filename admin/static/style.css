@@ -43,6 +43,8 @@ h2{font-size:0.8125rem;line-height:1.4;font-weight:400;text-transform:uppercase;
    cells, section headers, their texts and field labels on the cell text. */
 p{color:var(--secondary);margin:0.5rem 0}
 h2~p{margin-inline:1rem}
+h2~p:has(>a.row){margin-inline:0}
+button.link.wide{display:block;width:100%;margin-top:.5rem;padding:.75rem}
 a{color:var(--tint);text-decoration:none}
 a:hover{text-decoration:underline}
 p a.row,p>a.row{margin:0}
@@ -65,16 +67,58 @@ a.row:focus-visible{outline:0.125rem solid var(--tint);outline-offset:-0.125rem}
 .row form{margin-left:auto;flex-shrink:0}
 .num{font-weight:600;color:var(--tint);min-width:2.2em;font-variant-numeric:tabular-nums}
 .size{color:var(--secondary);font-size:0.9375rem;white-space:nowrap}
-.row.film{flex-wrap:wrap;row-gap:0.25rem}
-.row.film>span:first-child{flex-basis:100%;overflow-wrap:break-word}
-.row.film .size{margin-right:auto}
+
+/* Films of a channel: position, name with size, then the actions. */
+.row.film{align-items:center}
+.row.film:has(.actions){flex-wrap:wrap;row-gap:.25rem}
+.row.film .title{flex:1 1 12rem;min-width:0;overflow-wrap:break-word}
+.row.film .title .size{display:block;margin-top:.125rem}
+.row.film .actions{display:flex;align-items:center;gap:.375rem;flex-shrink:0;margin-left:auto}
+.row.film .actions form{margin:0}
+.row.film:not(:has(.actions)){flex-wrap:wrap;row-gap:.25rem}
+.row.film:not(:has(.actions))>span:first-child{flex-basis:100%;overflow-wrap:break-word}
+.row.film:not(:has(.actions)) .size{margin-right:auto}
+.rows.films .num{min-width:1.75rem;color:var(--secondary);font-weight:500}
+.row button.round{width:2.25rem;height:2.25rem;min-height:0;padding:0;border-radius:50%;font-size:1rem;line-height:1}
+.row button:disabled{opacity:.3;cursor:default;filter:none}
+a.row>.size{margin-left:auto}
+a.row:has(>.size)::after{margin-left:.75rem}
+.empty{padding:.75rem 1rem}
+
+/* Upload: a drop zone (also a big tap target), a queue with progress. */
+.drop{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.25rem;
+  min-height:8rem;margin:.5rem 0;padding:1.5rem 1rem;border:2px dashed var(--separator);border-radius:var(--radius);
+  background:var(--cell);text-align:center;cursor:pointer;transition:border-color .15s,background-color .15s}
+.drop.over,.drop:hover{border-color:var(--tint);background:color-mix(in srgb,var(--tint) 6%,var(--cell))}
+.drop .drop-title{font-size:1.0625rem;font-weight:600;color:var(--label)}
+.drop .drop-or{font-size:.9375rem;font-weight:400;color:var(--secondary)}
+.enhanced .drop input{position:absolute;inset:0;opacity:0;cursor:pointer}
+.drop input{margin-top:.75rem;width:auto;max-width:100%;background:transparent;box-shadow:none;padding:0;font-size:.9375rem}
+label.folder{display:inline-block;margin:.25rem 1rem;font-weight:400;font-size:.9375rem;color:var(--tint);cursor:pointer}
+label.folder input{display:none}
+.queue{list-style:none;margin:.5rem 0;padding:0;background:var(--cell);border-radius:var(--radius);overflow:hidden}
+.queue li{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:.25rem .75rem;padding:.625rem 1rem;
+  border-bottom:.5px solid var(--separator)}
+.queue li:last-child{border-bottom:0}
+.queue .name{overflow-wrap:anywhere}
+.queue .state{grid-row:1;grid-column:2;font-size:.8125rem;color:var(--secondary);text-align:right}
+.queue progress{grid-column:1/-1;width:100%;height:.25rem;appearance:none;-webkit-appearance:none;border:0;border-radius:1rem;
+  background:var(--fill);overflow:hidden;accent-color:var(--tint)}
+.queue progress::-webkit-progress-bar{background:var(--fill)}
+.queue progress::-webkit-progress-value{background:var(--tint);border-radius:1rem}
+.queue progress::-moz-progress-bar{background:var(--tint)}
+.queue .done .state{color:var(--green)}
+.queue .failed .state{color:var(--red)}
+.queue .skipped{opacity:.55}
+.queue .skipped progress{visibility:hidden}
+button:disabled{opacity:.5;cursor:default}
 
 /* Forms. */
 form{margin:0}
 label{display:block;margin:1.25rem 1rem 0.375rem;font-size:0.9375rem;font-weight:600;color:var(--label)}
 /* A label wrapping its field: the field stays on the cell edge. */
-label:has(>input:not([type=radio],[type=checkbox])){margin-inline:0;text-indent:1rem}
-label>input:not([type=radio],[type=checkbox]){display:block;margin-top:.375rem;text-indent:0;font-weight:400}
+label:not([class]):has(>input:not([type=radio],[type=checkbox])){margin-inline:0;text-indent:1rem}
+label:not([class])>input:not([type=radio],[type=checkbox]){display:block;margin-top:.375rem;text-indent:0;font-weight:400}
 input,select,textarea{width:100%;font:inherit;padding:0.75rem 1rem;border-radius:0.625rem;border:0;
   background:var(--cell);color:var(--label);box-shadow:inset 0 0 0 .5px var(--separator);-webkit-appearance:none;appearance:none}
 input:focus,select:focus,textarea:focus{outline:none;box-shadow:0 0 0 0.1875rem color-mix(in srgb,var(--tint) 40%,transparent)}
@@ -176,7 +220,7 @@ button.screen-note{width:auto;min-height:0;border-radius:0;font-weight:600;color
   html{font-size:clamp(16px,100vw / 120,32px)}
   main{max-width:52rem;padding:1.5rem 2.5rem 4rem}
   header{min-height:3.5rem;padding-inline:max(2.5rem,(100% - 47rem) / 2)}
-  :not(.row,td)>form>button:not(.link),.button{width:fit-content;min-width:12rem;margin-left:auto}
+  :not(.row,td,.actions)>form>button:not(.link),.button{width:fit-content;min-width:12rem;margin-left:auto}
   main:has(>.logo.large){max-width:30rem;padding-top:8vh}
   main:has(>.logo.large) form>button{width:100%;margin-left:0}
   main:has(>.logo.large)>p{text-align:center}

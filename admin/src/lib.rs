@@ -2,6 +2,7 @@
 pub mod app;
 pub mod apply;
 pub mod auth;
+pub mod backup;
 pub mod channels;
 pub mod controls;
 pub mod html;
