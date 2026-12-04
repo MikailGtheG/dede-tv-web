@@ -42,25 +42,41 @@ fn notice(lang: Lang, notice: Option<Notice>) -> String {
 
 fn page(lang: Lang, title: Text, header_extra: &str, body: &str) -> String {
     format!(
-        r#"<!DOCTYPE html>
+        r##"<!DOCTYPE html>
 <html lang="{lang}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{title} – Dede TV</title>
+<meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-<header><strong><b>Dede</b> TV</strong>{header_extra}</header>
+<header><strong>{logo}<span><b>Dede</b> TV</span></strong>{header_extra}</header>
 <main>
 {body}
 </main>
 </body>
 </html>
-"#,
+"##,
         lang = lang.code(),
         title = escape(t(lang, title)),
+        logo = logo("logo"),
     )
+}
+
+/// The lion, inline so it takes the text colour (`currentColor`).
+fn logo(class: &str) -> String {
+    const LOGO: &str = include_str!("../static/logo.svg");
+    LOGO.trim()
+        .replacen(
+            "<svg ",
+            &format!(r#"<svg class="{class}" aria-hidden="true" "#),
+            1,
+        )
+        .replacen(r#" role="img" aria-label="Dede TV""#, "", 1)
 }
 
 fn hidden(name: &str, value: &str) -> String {
@@ -73,7 +89,8 @@ fn hidden(name: &str, value: &str) -> String {
 
 pub fn setup(lang: Lang, form_token: &str, message: Option<Notice>) -> String {
     let body = format!(
-        r#"<h1>{title}</h1>
+        r#"{logo}
+<h1 class="center">{title}</h1>
 <p>{intro}</p>
 {notice}
 <form method="post" action="/setup">
@@ -87,6 +104,7 @@ pub fn setup(lang: Lang, form_token: &str, message: Option<Notice>) -> String {
 <input id="repeat" name="repeat" type="password" autocomplete="new-password" minlength="10" required>
 <button type="submit">{save}</button>
 </form>"#,
+        logo = logo("logo large"),
         title = escape(t(lang, Text::SetupTitle)),
         intro = escape(t(lang, Text::SetupIntro)),
         notice = notice(lang, message),
@@ -102,7 +120,8 @@ pub fn setup(lang: Lang, form_token: &str, message: Option<Notice>) -> String {
 
 pub fn login(lang: Lang, form_token: &str, message: Option<Notice>) -> String {
     let body = format!(
-        r#"<h1>{title}</h1>
+        r#"{logo}
+<h1 class="center">{title}</h1>
 {notice}
 <form method="post" action="/login">
 {token}
@@ -110,6 +129,7 @@ pub fn login(lang: Lang, form_token: &str, message: Option<Notice>) -> String {
 <input id="password" name="password" type="password" autocomplete="current-password" required autofocus>
 <button type="submit">{login}</button>
 </form>"#,
+        logo = logo("logo large"),
         title = escape(t(lang, Text::LoginTitle)),
         notice = notice(lang, message),
         token = hidden("form", form_token),
