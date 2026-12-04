@@ -1,5 +1,6 @@
 //! Server-rendered pages. Every dynamic value goes through `escape`.
 use crate::i18n::{t, Lang, Text};
+use std::fmt::Write;
 
 pub fn escape(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
@@ -534,6 +535,8 @@ pub fn system(lang: Lang, csrf: &str, message: Option<Notice>) -> String {
 <h2>{restart}</h2>
 <p>{restart_hint}</p>
 {restart_button}
+<h2>{install}</h2>
+<p><a class="row" href="/install">{install}</a></p>
 <h2>{reboot}</h2>
 <p>{reboot_hint}</p>
 {reboot_button}"#,
@@ -554,6 +557,7 @@ pub fn system(lang: Lang, csrf: &str, message: Option<Notice>) -> String {
             ""
         ),
         reboot = escape(t(lang, Text::Reboot)),
+        install = escape(t(lang, Text::InstTitle)),
         reboot_hint = escape(t(lang, Text::RebootHint)),
         reboot_button = post_button("/system/reboot", csrf, &[], t(lang, Text::Reboot), "danger"),
     );
@@ -614,6 +618,29 @@ pub fn diagnostics(lang: Lang, csrf: &str, report: &serde_json::Value) -> String
     if let Some(system) = report["system"].as_str() {
         row(t(lang, Text::DiagSystem), system.chars().take(80).collect());
     }
+    if let Some(version) = report["boot"]["version"].as_str() {
+        row(
+            t(lang, Text::DiagVersion),
+            version.chars().take(40).collect(),
+        );
+    }
+    match report["boot"]["medium"].as_str() {
+        Some("cd" | "image-file") => row(
+            t(lang, Text::DiagStartedFrom),
+            t(lang, Text::DiagFromCd).into(),
+        ),
+        Some("disk") => row(
+            t(lang, Text::DiagStartedFrom),
+            t(lang, Text::DiagFromDisk).into(),
+        ),
+        _ => {}
+    }
+    if let Some(kept) = report["boot"]["kept"].as_bool() {
+        row(
+            t(lang, Text::DiagKept),
+            t(lang, if kept { Text::Yes } else { Text::No }).into(),
+        );
+    }
     let failed: Vec<&str> = report["failed"]
         .as_array()
         .map(|list| list.iter().filter_map(|u| u.as_str()).take(20).collect())
@@ -626,11 +653,43 @@ pub fn diagnostics(lang: Lang, csrf: &str, report: &serde_json::Value) -> String
             failed.join(", ")
         },
     );
+    let mut films = String::new();
+    for film in report["films"].as_array().into_iter().flatten().take(100) {
+        if let (Some(file), Some(seconds)) = (film["file"].as_str(), film["seconds"].as_f64()) {
+            films.push_str(&format!(
+                r#"<div class="row film"><span>{}</span><span class="size">{:.1} {}</span></div>"#,
+                escape(file),
+                seconds,
+                escape(t(lang, Text::DiagSeconds))
+            ));
+        }
+    }
+    if !films.is_empty() {
+        films = format!(
+            r#"<h2>{}</h2><div class="rows">{films}</div>"#,
+            escape(t(lang, Text::DiagFilms))
+        );
+    }
+    let log: Vec<&str> = report["log"]
+        .as_array()
+        .map(|lines| lines.iter().filter_map(|l| l.as_str()).take(300).collect())
+        .unwrap_or_default();
+    let log = if log.is_empty() {
+        String::new()
+    } else {
+        format!(
+            r#"<h2>{}</h2><p>{}</p><pre class="config">{}</pre>"#,
+            escape(t(lang, Text::DiagLog)),
+            escape(t(lang, Text::DiagLogHint)),
+            escape(&log.join("\n"))
+        )
+    };
     let body = format!(
         r#"<p><a href="/system">← {back}</a></p>
 <h1>{title}</h1>
 <p class="msg ok" role="status">{done}</p>
-<div class="rows">{rows}</div>"#,
+<div class="rows">{rows}</div>
+{films}{log}"#,
         back = escape(t(lang, Text::SystemTitle)),
         title = escape(t(lang, Text::DiagTitle)),
         done = escape(t(lang, Text::DiagDone)),
@@ -724,6 +783,90 @@ pub fn updates(lang: Lang, csrf: &str, state: &crate::update::State, started: bo
         intro = escape(t(lang, Text::UpdIntro)),
     );
     page(lang, Text::UpdTitle, &logout_form(lang, csrf), &body)
+}
+
+pub fn install(
+    lang: Lang,
+    csrf: &str,
+    disks: &[crate::install::Disk],
+    state: &crate::install::State,
+    started: bool,
+    message: Option<Notice>,
+) -> String {
+    let busy = matches!(state.state.as_str(), "copying" | "partitioning");
+    let content = match state.state.as_str() {
+        "copying" => format!(
+            r#"<p role="status">{} {} %</p>"#,
+            escape(t(lang, Text::InstCopying)),
+            state.progress.unwrap_or(0)
+        ),
+        "partitioning" => format!(
+            r#"<p role="status">{}</p>"#,
+            escape(t(lang, Text::InstPartitioning))
+        ),
+        "done" => format!(
+            r#"<p class="msg ok" role="status">{}</p>{}"#,
+            escape(t(lang, Text::InstDone)),
+            post_button("/system/reboot", csrf, &[], t(lang, Text::Reboot), "")
+        ),
+        _ => {
+            let failed = if state.state == "failed" {
+                let reason = match state.message.as_deref() {
+                    Some("target-too-small") => Text::InstErrSmall,
+                    Some("target-in-use") => Text::InstErrInUse,
+                    Some("no-boot-image") => Text::InstErrSource,
+                    _ => Text::UpdErrOther,
+                };
+                format!(
+                    r#"<p class="msg error" role="alert">{} {}</p>"#,
+                    escape(t(lang, Text::InstFailed)),
+                    escape(t(lang, reason))
+                )
+            } else {
+                String::new()
+            };
+            if disks.is_empty() {
+                format!("{failed}<p>{}</p>", escape(t(lang, Text::InstNone)))
+            } else {
+                let mut options = String::new();
+                for d in disks {
+                    let _ = write!(
+                        options,
+                        r#"<label class="choice"><input type="radio" name="disk" value="{name}" required> {name} – {model} ({size:.0} GB)</label>"#,
+                        name = escape(&d.name),
+                        model = escape(&d.model),
+                        size = d.bytes as f64 / 1e9
+                    );
+                }
+                format!(
+                    r#"{failed}<form method="post" action="/install">{token}
+<p>{choose}</p>{options}
+<label class="choice"><input type="checkbox" name="confirm" value="1" required> {confirm}</label>
+<button type="submit" class="danger">{start}</button></form>"#,
+                    token = hidden("csrf", csrf),
+                    choose = escape(t(lang, Text::InstChoose)),
+                    confirm = escape(t(lang, Text::InstConfirm)),
+                    start = escape(t(lang, Text::InstStart)),
+                )
+            }
+        }
+    };
+    let refresh = if busy || started {
+        r#"<meta http-equiv="refresh" content="4;url=/install">"#
+    } else {
+        ""
+    };
+    let body = format!(
+        r#"{refresh}<p><a href="/system">← {back}</a></p>
+<h1>{title}</h1>
+{notice}<p>{intro}</p>
+{content}"#,
+        back = escape(t(lang, Text::SystemTitle)),
+        title = escape(t(lang, Text::InstTitle)),
+        notice = notice(lang, message),
+        intro = escape(t(lang, Text::InstIntro)),
+    );
+    page(lang, Text::InstTitle, &logout_form(lang, csrf), &body)
 }
 
 pub fn home(lang: Lang, csrf: &str, message: Option<Notice>) -> String {

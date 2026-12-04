@@ -2,7 +2,9 @@
 //!
 //! Each request runs in its own thread; the app state sits behind a mutex.
 //! Film uploads stream to disk without holding the lock.
-use dede_tv_admin::app::{same_origin, App, Config, Request, Response, MAX_FORM_BYTES};
+use dede_tv_admin::app::{
+    same_origin, App, Config, Request, Response, LIVE_UPLOAD_MAX, MAX_FORM_BYTES,
+};
 use dede_tv_admin::{channels, html, media};
 use std::env;
 use std::io::Read;
@@ -49,11 +51,11 @@ fn upload_channel(path: &str) -> Option<u32> {
 }
 
 fn upload(app: &Mutex<App>, mut request: tiny_http::Request, envelope: Request, number: u32) {
-    let (csrf, dir, lang) = {
+    let (csrf, dir, lang, kept) = {
         let app = app.lock().unwrap();
         let lang = app.lang_now();
         let csrf = app.session_csrf(envelope.cookie.as_deref());
-        (csrf, app.upload_target(number), lang)
+        (csrf, app.upload_target(number), lang, app.media_kept())
     };
     let back = format!("/channels/{number}");
     let (Some(csrf), true) = (csrf, same_origin(&envelope)) else {
@@ -62,6 +64,16 @@ fn upload(app: &Mutex<App>, mut request: tiny_http::Request, envelope: Request, 
     let Some(dir) = dir else {
         return respond(request, redirect(format!("{back}?n=failed")));
     };
+    if !kept
+        && request
+            .body_length()
+            .is_none_or(|n| n as u64 > LIVE_UPLOAD_MAX)
+    {
+        // Read the body first: closing a connection with unread data resets it,
+        // and the browser would show an error instead of the hint.
+        let _ = std::io::copy(request.as_reader(), &mut std::io::sink());
+        return respond(request, redirect(format!("{back}?n=needs-install")));
+    }
     let Some(boundary) = header(&request, "Content-Type").and_then(|t| media::boundary(&t)) else {
         return respond(request, Response::forbidden(html::rejected(lang)));
     };
@@ -73,7 +85,7 @@ fn upload(app: &Mutex<App>, mut request: tiny_http::Request, envelope: Request, 
                 stored.len(),
                 envelope.remote
             );
-            "uploaded"
+            return respond(request, app.lock().unwrap().send_films(number));
         }
         Err(media::UploadError::Forbidden) => {
             return respond(request, Response::forbidden(html::rejected(lang)))
@@ -141,6 +153,9 @@ fn main() {
         tailscale_config: PathBuf::from(setting("DEDE_TS_CONFIG", "/etc/dede-tv/tailscale.conf")),
         update_state: PathBuf::from(setting("DEDE_UPDATE_STATE", "/etc/dede-tv/update.conf")),
         version_file: PathBuf::from(setting("DEDE_VERSION_FILE", "/usr/share/dede-tv/version")),
+        install_state: PathBuf::from(setting("DEDE_INSTALL_STATE", "/run/dede-tv/install.conf")),
+        sys_block: PathBuf::from(setting("DEDE_SYS_BLOCK", "/sys/block")),
+        mounts: PathBuf::from(setting("DEDE_MOUNTS", "/proc/self/mounts")),
         remote_config: PathBuf::from(setting("DEDE_REMOTE_CONFIG", "/etc/dede-tv/remote.conf")),
     })));
     let server = match tiny_http::Server::http(&listen) {

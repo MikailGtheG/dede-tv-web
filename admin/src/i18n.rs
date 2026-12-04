@@ -107,6 +107,7 @@ pub enum Text {
     UploadBadName,
     UploadExists,
     UploadFailed,
+    UploadNeedsInstall,
     ConfigUnreadable,
     FilmDeleted,
     FolderFailed,
@@ -187,6 +188,31 @@ pub enum Text {
     UpdErrDidNotStart,
     UpdErrOther,
     UpdErrNeedsUefi,
+    DiagVersion,
+    DiagStartedFrom,
+    DiagFromCd,
+    DiagFromDisk,
+    DiagKept,
+    Yes,
+    No,
+    DiagFilms,
+    DiagSeconds,
+    DiagLog,
+    DiagLogHint,
+    InstTitle,
+    InstIntro,
+    InstChoose,
+    InstNone,
+    InstConfirm,
+    InstStart,
+    InstNeedConfirm,
+    InstCopying,
+    InstPartitioning,
+    InstDone,
+    InstFailed,
+    InstErrSmall,
+    InstErrInUse,
+    InstErrSource,
     UpdLastCheck,
     UpdCheck,
     UpdInstall,
@@ -413,6 +439,9 @@ pub fn t(lang: Lang, text: Text) -> &'static str {
         (Lang::De, UploadFailed) => "Hochladen fehlgeschlagen. Ist genug Speicherplatz frei?",
         (Lang::Tr, UploadFailed) => "Yükleme başarısız. Yeterli boş alan var mı?",
         (Lang::En, UploadFailed) => "Upload failed. Is there enough free space?",
+        (Lang::De, UploadNeedsInstall) => "Der Fernseher läuft noch von CD, ISO-Datei oder USB-Stick. Dann passen nur kurze Filme (bis 60 MB) in den Arbeitsspeicher, und nach einem Neustart sind sie weg. Bitte zuerst unter „Fernseher und Diagnose“ auf eine Festplatte installieren.",
+        (Lang::Tr, UploadNeedsInstall) => "Televizyon hâlâ CD'den, ISO dosyasından veya USB bellekten çalışıyor. Bu durumda belleğe yalnızca kısa filmler (60 MB'a kadar) sığar ve yeniden başlatınca silinir. Lütfen önce „Televizyon ve tanılama“ altından bir sabit diske kurun.",
+        (Lang::En, UploadNeedsInstall) => "The TV still runs from a CD, an ISO file or a USB stick. Then only short films (up to 60 MB) fit into memory, and they are gone after a restart. Please install onto a disk first under “TV and diagnostics”.",
 
         (Lang::De, ConfigUnreadable) => "Die Senderliste auf dem Gerät ist nicht lesbar.",
         (Lang::Tr, ConfigUnreadable) => "Cihazdaki kanal listesi okunamıyor.",
@@ -733,6 +762,106 @@ pub fn t(lang: Lang, text: Text) -> &'static str {
         (Lang::De, UpdErrNeedsUefi) => "Updates gehen nur, wenn der Rechner im UEFI-Modus startet. Bitte im BIOS-Setup UEFI einstellen und neu installieren.",
         (Lang::Tr, UpdErrNeedsUefi) => "Güncellemeler yalnızca bilgisayar UEFI modunda başlarsa çalışır. Lütfen BIOS ayarlarında UEFI'yi seçip yeniden kurun.",
         (Lang::En, UpdErrNeedsUefi) => "Updates only work when the computer starts in UEFI mode. Please choose UEFI in the firmware setup and install again.",
+
+        (Lang::De, DiagVersion) => "Version",
+        (Lang::Tr, DiagVersion) => "Sürüm",
+        (Lang::En, DiagVersion) => "Version",
+
+        (Lang::De, DiagStartedFrom) => "Gestartet von",
+        (Lang::Tr, DiagStartedFrom) => "Başlatıldığı yer",
+        (Lang::En, DiagStartedFrom) => "Started from",
+
+        (Lang::De, DiagFromCd) => "CD oder ISO-Datei – nichts wird dauerhaft gespeichert",
+        (Lang::Tr, DiagFromCd) => "CD veya ISO dosyası – hiçbir şey kalıcı olarak kaydedilmez",
+        (Lang::En, DiagFromCd) => "CD or ISO file – nothing is kept",
+
+        (Lang::De, DiagFromDisk) => "Festplatte oder USB-Stick",
+        (Lang::Tr, DiagFromDisk) => "Sabit disk veya USB bellek",
+        (Lang::En, DiagFromDisk) => "Disk or USB stick",
+
+        (Lang::De, DiagKept) => "Einstellungen und Filme bleiben erhalten",
+        (Lang::Tr, DiagKept) => "Ayarlar ve filmler korunur",
+        (Lang::En, DiagKept) => "Settings and films are kept",
+
+        (Lang::De, Yes) => "ja",
+        (Lang::Tr, Yes) => "evet",
+        (Lang::En, Yes) => "yes",
+
+        (Lang::De, No) => "nein",
+        (Lang::Tr, No) => "hayır",
+        (Lang::En, No) => "no",
+
+        (Lang::De, DiagFilms) => "Filme der eigenen Sender",
+        (Lang::Tr, DiagFilms) => "Kendi kanallarınızın filmleri",
+        (Lang::En, DiagFilms) => "Films of your own channels",
+
+        (Lang::De, DiagSeconds) => "Sekunden",
+        (Lang::Tr, DiagSeconds) => "saniye",
+        (Lang::En, DiagSeconds) => "seconds",
+
+        (Lang::De, DiagLog) => "Protokoll für den Support",
+        (Lang::Tr, DiagLog) => "Destek için kayıt",
+        (Lang::En, DiagLog) => "Log for support",
+
+        (Lang::De, DiagLogHint) => "Bei Problemen diesen Text markieren, kopieren und mitschicken. Adressen sind gekürzt, Passwörter und Zugangsdaten sind nicht enthalten.",
+        (Lang::Tr, DiagLogHint) => "Sorun olursa bu metni seçin, kopyalayın ve gönderin. Adresler kısaltılmıştır, şifreler ve erişim bilgileri yer almaz.",
+        (Lang::En, DiagLogHint) => "If something is wrong, select this text, copy it and send it along. Addresses are shortened; passwords and credentials are not included.",
+
+        (Lang::De, InstTitle) => "Auf Festplatte installieren",
+        (Lang::Tr, InstTitle) => "Sabit diske kur",
+        (Lang::En, InstTitle) => "Install to disk",
+
+        (Lang::De, InstIntro) => "Läuft der Fernseher von einer CD, einer ISO-Datei oder einem USB-Stick, wird er hier fest auf eine Festplatte installiert. Ihr Passwort, Ihre Sender, Filme und Einstellungen werden mitgenommen.",
+        (Lang::Tr, InstIntro) => "Televizyon bir CD'den, ISO dosyasından veya USB bellekten çalışıyorsa burada kalıcı olarak bir sabit diske kurulur. Şifreniz, kanallarınız, filmleriniz ve ayarlarınız da aktarılır.",
+        (Lang::En, InstIntro) => "If the TV runs from a CD, an ISO file or a USB stick, this installs it permanently onto a disk. Your password, channels, films and settings are taken along.",
+
+        (Lang::De, InstChoose) => "Festplatte auswählen:",
+        (Lang::Tr, InstChoose) => "Sabit diski seçin:",
+        (Lang::En, InstChoose) => "Choose the disk:",
+
+        (Lang::De, InstNone) => "Keine passende Festplatte gefunden (mindestens 8 GB, nicht in Benutzung).",
+        (Lang::Tr, InstNone) => "Uygun sabit disk bulunamadı (en az 8 GB, kullanımda olmayan).",
+        (Lang::En, InstNone) => "No suitable disk found (at least 8 GB, not in use).",
+
+        (Lang::De, InstConfirm) => "Mir ist klar, dass alles auf dieser Festplatte gelöscht wird.",
+        (Lang::Tr, InstConfirm) => "Bu sabit diskteki her şeyin silineceğini anlıyorum.",
+        (Lang::En, InstConfirm) => "I understand that everything on this disk will be erased.",
+
+        (Lang::De, InstStart) => "Jetzt installieren",
+        (Lang::Tr, InstStart) => "Şimdi kur",
+        (Lang::En, InstStart) => "Install now",
+
+        (Lang::De, InstNeedConfirm) => "Bitte eine Festplatte auswählen und das Löschen bestätigen.",
+        (Lang::Tr, InstNeedConfirm) => "Lütfen bir sabit disk seçin ve silmeyi onaylayın.",
+        (Lang::En, InstNeedConfirm) => "Please choose a disk and confirm the erasing.",
+
+        (Lang::De, InstCopying) => "Wird installiert:",
+        (Lang::Tr, InstCopying) => "Kuruluyor:",
+        (Lang::En, InstCopying) => "Installing:",
+
+        (Lang::De, InstPartitioning) => "Speicher für Einstellungen, Filme und Updates wird eingerichtet …",
+        (Lang::Tr, InstPartitioning) => "Ayarlar, filmler ve güncellemeler için alan hazırlanıyor …",
+        (Lang::En, InstPartitioning) => "Setting up space for settings, films and updates …",
+
+        (Lang::De, InstDone) => "Fertig. Bitte jetzt die CD, ISO-Datei oder den USB-Stick entfernen und den Fernseher neu starten.",
+        (Lang::Tr, InstDone) => "Tamam. Lütfen şimdi CD'yi, ISO dosyasını veya USB belleği çıkarın ve televizyonu yeniden başlatın.",
+        (Lang::En, InstDone) => "Done. Please remove the CD, ISO file or USB stick now and restart the TV.",
+
+        (Lang::De, InstFailed) => "Die Installation hat nicht geklappt:",
+        (Lang::Tr, InstFailed) => "Kurulum başarısız oldu:",
+        (Lang::En, InstFailed) => "The installation did not work:",
+
+        (Lang::De, InstErrSmall) => "Die Festplatte ist zu klein (mindestens 8 GB).",
+        (Lang::Tr, InstErrSmall) => "Sabit disk çok küçük (en az 8 GB).",
+        (Lang::En, InstErrSmall) => "The disk is too small (at least 8 GB).",
+
+        (Lang::De, InstErrInUse) => "Diese Festplatte wird gerade benutzt.",
+        (Lang::Tr, InstErrInUse) => "Bu sabit disk şu anda kullanımda.",
+        (Lang::En, InstErrInUse) => "This disk is in use.",
+
+        (Lang::De, InstErrSource) => "Das laufende System lässt sich nicht kopieren.",
+        (Lang::Tr, InstErrSource) => "Çalışan sistem kopyalanamıyor.",
+        (Lang::En, InstErrSource) => "The running system cannot be copied.",
 
         (Lang::De, UpdLastCheck) => "Zuletzt geprüft (UTC):",
         (Lang::Tr, UpdLastCheck) => "Son kontrol (UTC):",

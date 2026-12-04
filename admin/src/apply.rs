@@ -94,6 +94,11 @@ pub fn submit_maintenance(state: &Path, kind: &'static str) -> std::io::Result<S
     queue(state, json!({ "kind": kind }))
 }
 
+/// Copy the running image onto `disk` (a name from install::disks).
+pub fn submit_install(state: &Path, disk: &str) -> std::io::Result<String> {
+    queue(state, json!({ "kind": "install", "disk": disk }))
+}
+
 fn queue(state: &Path, mut request: Value) -> std::io::Result<String> {
     let id = random_token()[..32].to_string();
     request["id"] = json!(id);
