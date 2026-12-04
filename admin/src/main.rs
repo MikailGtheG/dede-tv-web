@@ -157,6 +157,12 @@ fn main() {
         sys_block: PathBuf::from(setting("DEDE_SYS_BLOCK", "/sys/block")),
         mounts: PathBuf::from(setting("DEDE_MOUNTS", "/proc/self/mounts")),
         remote_config: PathBuf::from(setting("DEDE_REMOTE_CONFIG", "/etc/dede-tv/remote.conf")),
+        ipv6_config: PathBuf::from(setting("DEDE_IPV6_CONFIG", "/etc/dede-tv/ipv6.conf")),
+        if_inet6: PathBuf::from(setting("DEDE_IF_INET6", "/proc/net/if_inet6")),
+        dyndns_status: PathBuf::from(setting(
+            "DEDE_DYNDNS_STATUS",
+            "/run/dede-dyndns/status.json",
+        )),
         remote_control_config: PathBuf::from(setting(
             "DEDE_REMOTE_CONTROL_CONFIG",
             "/etc/dede-tv/remote-control.conf",

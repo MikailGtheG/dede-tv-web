@@ -388,6 +388,125 @@ pub fn applying(lang: Lang, csrf: &str, state: ApplyState, back: &str) -> String
 }
 
 /// `home` is the address this page was opened with in the home network.
+pub fn ipv6(lang: Lang, csrf: &str, state: &crate::ipv6::State, message: Option<Notice>) -> String {
+    use crate::ipv6::Router;
+    let address = match state.address {
+        Some(a) => format!(
+            "<p>{} <strong>{}</strong></p>",
+            escape(t(lang, Text::V6Address)),
+            a
+        ),
+        None => format!(
+            r#"<p class="msg" role="alert">{}</p>"#,
+            escape(t(lang, Text::V6NoAddress))
+        ),
+    };
+    let radio = |router: Router, label: &str| {
+        format!(
+            r#"<label class="choice"><input type="radio" name="router" value="{key}"{checked}> {label}</label>"#,
+            key = router.key(),
+            checked = if state.router == router {
+                " checked"
+            } else {
+                ""
+            },
+            label = escape(label)
+        )
+    };
+    let steps: &[Text] = match state.router {
+        Router::Vodafone => &[Text::V6Vf1, Text::V6Vf2, Text::V6Vf3, Text::V6Vf4],
+        Router::Fritzbox => &[Text::V6Fb1, Text::V6Fb2, Text::V6Fb3, Text::V6Fb4],
+    };
+    let mut guide = String::from("<ol>");
+    for step in steps {
+        let _ = write!(guide, "<li>{}</li>", escape(t(lang, *step)));
+    }
+    guide.push_str("</ol>");
+    if state.router == Router::Vodafone {
+        let _ = write!(
+            guide,
+            r#"<p class="msg">{}</p>"#,
+            escape(t(lang, Text::V6VfWarn))
+        );
+    }
+    let dyndns_status = match &state.dyndns_state {
+        _ if !state.dyndns => String::new(),
+        Some((kind, answer)) => {
+            let text = match kind.as_str() {
+                "ok" => Text::V6DynOk,
+                "no-ipv6" => Text::V6DynNoIpv6,
+                _ => Text::V6DynFailed,
+            };
+            format!(
+                "<p>{} <strong>{}</strong>{}</p>",
+                escape(t(lang, Text::V6DynStatus)),
+                escape(t(lang, text)),
+                if answer.is_empty() {
+                    String::new()
+                } else {
+                    format!(" ({})", escape(answer))
+                }
+            )
+        }
+        None => format!(
+            "<p>{} {}</p>",
+            escape(t(lang, Text::V6DynStatus)),
+            escape(t(lang, Text::V6DynPending))
+        ),
+    };
+    let dyndns_off = if state.dyndns {
+        post_button(
+            "/remote/ipv6/dyndns-off",
+            csrf,
+            &[],
+            t(lang, Text::V6DynOff),
+            "danger",
+        )
+    } else {
+        String::new()
+    };
+    let body = format!(
+        r#"<p><a href="/remote">← {back}</a></p>
+<h1>{title}</h1>
+{notice}<p>{intro}</p>
+{address}
+<form method="post" action="/remote/ipv6">{csrf}
+<fieldset><legend>{router}</legend>{vodafone}{fritzbox}</fieldset>
+<label for="name">{name_label}</label>
+<input id="name" name="name" maxlength="253" autocomplete="off" inputmode="url" value="{name}">
+<p class="hint">{name_hint}</p>
+<button type="submit">{save}</button></form>
+<h2>{guide_title}</h2>
+{guide}
+<h2>{dyn_title}</h2>
+<p>{dyn_hint}</p>
+<p><code>https://NAME.dedyn.io:TOKEN@update.dedyn.io/?myipv6=&lt;ipv6&gt;&amp;myipv4=preserve</code></p>
+{dyndns_status}
+<form method="post" action="/remote/ipv6/dyndns">{csrf}
+<label for="url">{url_label}</label>
+<input id="url" name="url" type="password" maxlength="512" autocomplete="off" required>
+<button type="submit">{save}</button></form>
+{dyndns_off}"#,
+        back = escape(t(lang, Text::Back)),
+        title = escape(t(lang, Text::V6Title)),
+        notice = notice(lang, message),
+        intro = escape(t(lang, Text::V6Intro)),
+        csrf = hidden("csrf", csrf),
+        router = escape(t(lang, Text::V6Router)),
+        vodafone = radio(Router::Vodafone, "Vodafone Station"),
+        fritzbox = radio(Router::Fritzbox, "FRITZ!Box"),
+        name_label = escape(t(lang, Text::V6Name)),
+        name = escape(state.name.as_deref().unwrap_or("")),
+        name_hint = escape(t(lang, Text::V6NameHint)),
+        save = escape(t(lang, Text::CtlSave)),
+        guide_title = escape(t(lang, Text::V6GuideTitle)),
+        dyn_title = escape(t(lang, Text::V6DynTitle)),
+        dyn_hint = escape(t(lang, Text::V6DynHint)),
+        url_label = escape(t(lang, Text::V6DynUrl)),
+    );
+    page(lang, Text::V6Title, &logout_form(lang, csrf), &body)
+}
+
 pub fn remote(
     lang: Lang,
     csrf: &str,
@@ -458,6 +577,7 @@ pub fn remote(
 {ts_state}{ts_actions}
 <h2>WireGuard</h2>
 <p>{away} <strong>http://10.77.0.1:8080</strong></p>
+<p><a class="row" href="/remote/ipv6">{ipv6_link}</a></p>
 <h2>{devices}</h2>
 <div class="rows">{rows}</div>
 <h2>{add_title}</h2>
@@ -475,6 +595,7 @@ pub fn remote(
         notice = notice(lang, message),
         intro = escape(t(lang, Text::RemoteIntro)),
         ts_intro = escape(t(lang, Text::TsIntro)),
+        ipv6_link = escape(t(lang, Text::V6Link)),
         away = escape(t(lang, Text::RemoteAway)),
         devices = escape(t(lang, Text::WgDevices)),
         add_title = escape(t(lang, Text::WgAddTitle)),

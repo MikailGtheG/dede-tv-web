@@ -206,6 +206,35 @@ pub enum Text {
     InstConfirm,
     InstStart,
     InstNeedConfirm,
+    V6Title,
+    V6Intro,
+    V6Address,
+    V6NoAddress,
+    V6Router,
+    V6Name,
+    V6NameHint,
+    V6NameInvalid,
+    V6GuideTitle,
+    V6Vf1,
+    V6Vf2,
+    V6Vf3,
+    V6Vf4,
+    V6VfWarn,
+    V6Fb1,
+    V6Fb2,
+    V6Fb3,
+    V6Fb4,
+    V6DynTitle,
+    V6DynHint,
+    V6DynUrl,
+    V6DynStatus,
+    V6DynOk,
+    V6DynFailed,
+    V6DynNoIpv6,
+    V6DynPending,
+    V6DynOff,
+    V6UrlInvalid,
+    V6Link,
     CtlTitle,
     CtlIntro,
     CtlVolumeTitle,
@@ -907,6 +936,122 @@ pub fn t(lang: Lang, text: Text) -> &'static str {
         (Lang::De, UpdInstallHint) => "Dauert einige Minuten. Danach startet der Fernseher einmal neu.",
         (Lang::Tr, UpdInstallHint) => "Birkaç dakika sürer. Ardından televizyon bir kez yeniden başlar.",
         (Lang::En, UpdInstallHint) => "Takes a few minutes. Then the TV restarts once.",
+
+        (Lang::De, V6Title) => "IPv6-Fernzugriff",
+        (Lang::Tr, V6Title) => "IPv6 uzaktan erişim",
+        (Lang::En, V6Title) => "IPv6 remote access",
+
+        (Lang::De, V6Intro) => "Bei DS-Lite hat der Anschluss keine eigene IPv4-Adresse. WireGuard erreicht Dede TV dann über die IPv6-Adresse des Geräts.",
+        (Lang::Tr, V6Intro) => "DS-Lite bağlantısında kendi IPv4 adresi yoktur. WireGuard, Dede TV'ye cihazın IPv6 adresi üzerinden ulaşır.",
+        (Lang::En, V6Intro) => "With DS-Lite the connection has no IPv4 address of its own. WireGuard then reaches Dede TV through the device's IPv6 address.",
+
+        (Lang::De, V6Address) => "IPv6-Adresse dieses Geräts:",
+        (Lang::Tr, V6Address) => "Bu cihazın IPv6 adresi:",
+        (Lang::En, V6Address) => "This device's IPv6 address:",
+
+        (Lang::De, V6NoAddress) => "Dieses Gerät hat keine öffentliche IPv6-Adresse. Prüfe, ob IPv6 im Router eingeschaltet ist.",
+        (Lang::Tr, V6NoAddress) => "Bu cihazın genel bir IPv6 adresi yok. Modemde IPv6'nın açık olup olmadığını kontrol edin.",
+        (Lang::En, V6NoAddress) => "This device has no public IPv6 address. Check that IPv6 is switched on in the router.",
+
+        (Lang::De, V6Router) => "Router bei diesem Gerät",
+        (Lang::Tr, V6Router) => "Bu cihazdaki modem",
+        (Lang::En, V6Router) => "Router at this device",
+
+        (Lang::De, V6Name) => "Name für den Zugriff von unterwegs (DynDNS oder MyFRITZ!)",
+        (Lang::Tr, V6Name) => "Dışarıdan erişim için ad (DynDNS veya MyFRITZ!)",
+        (Lang::En, V6Name) => "Name for access from elsewhere (DynDNS or MyFRITZ!)",
+
+        (Lang::De, V6NameHint) => "Wird bei neuen WireGuard-Geräten als Adresse vorgeschlagen.",
+        (Lang::Tr, V6NameHint) => "Yeni WireGuard cihazlarında adres olarak önerilir.",
+        (Lang::En, V6NameHint) => "Suggested as the address for new WireGuard devices.",
+
+        (Lang::De, V6NameInvalid) => "Bitte einen gültigen Namen eingeben, z. B. opa.dedyn.io.",
+        (Lang::Tr, V6NameInvalid) => "Lütfen geçerli bir ad girin, ör. opa.dedyn.io.",
+        (Lang::En, V6NameInvalid) => "Please enter a valid name, e.g. opa.dedyn.io.",
+
+        (Lang::De, V6GuideTitle) => "Einrichtung am Router",
+        (Lang::Tr, V6GuideTitle) => "Modemde ayar",
+        (Lang::En, V6GuideTitle) => "Router setup",
+
+        (Lang::De, V6Vf1) => "Im Browser die Vodafone Station öffnen (meist http://192.168.0.1) und anmelden.",
+        (Lang::Tr, V6Vf1) => "Tarayıcıda Vodafone Station'ı açın (genellikle http://192.168.0.1) ve giriş yapın.",
+        (Lang::En, V6Vf1) => "Open the Vodafone Station in a browser (usually http://192.168.0.1) and sign in.",
+
+        (Lang::De, V6Vf2) => "Den Bereich „IPv6 Host Exposure“ öffnen (bei der Port-Weiterleitung; der Name kann je nach Modell abweichen).",
+        (Lang::Tr, V6Vf2) => "„IPv6 Host Exposure“ bölümünü açın (port yönlendirme altında; adı modele göre farklı olabilir).",
+        (Lang::En, V6Vf2) => "Open “IPv6 Host Exposure” (next to port forwarding; the name may differ by model).",
+
+        (Lang::De, V6Vf3) => "Dieses Gerät (dede-tv) wählen, Protokoll UDP, Port 51820 eintragen und speichern.",
+        (Lang::Tr, V6Vf3) => "Bu cihazı (dede-tv) seçin, protokol UDP, port 51820 girin ve kaydedin.",
+        (Lang::En, V6Vf3) => "Choose this device (dede-tv), protocol UDP, port 51820, and save.",
+
+        (Lang::De, V6Vf4) => "Die Station kümmert sich nicht um einen festen Namen: unten DynDNS einrichten und den Namen oben eintragen.",
+        (Lang::Tr, V6Vf4) => "Station sabit bir adla ilgilenmez: aşağıda DynDNS'i kurun ve adı yukarıya yazın.",
+        (Lang::En, V6Vf4) => "The Station does not keep a fixed name: set up DynDNS below and enter the name above.",
+
+        (Lang::De, V6VfWarn) => "Achtung: Bei vielen Vodafone Stations kommt UDP trotz Freigabe nicht durch (bekannter Firmwarefehler). Klappt WireGuard nicht, hilft eine FRITZ!Box oder Tailscale.",
+        (Lang::Tr, V6VfWarn) => "Dikkat: Birçok Vodafone Station'da izin verilse de UDP geçmiyor (bilinen yazılım hatası). WireGuard çalışmazsa FRITZ!Box veya Tailscale kullanın.",
+        (Lang::En, V6VfWarn) => "Note: on many Vodafone Stations UDP does not pass despite the rule (known firmware bug). If WireGuard does not work, a FRITZ!Box or Tailscale helps.",
+
+        (Lang::De, V6Fb1) => "Im Browser die FRITZ!Box öffnen (http://fritz.box) und anmelden.",
+        (Lang::Tr, V6Fb1) => "Tarayıcıda FRITZ!Box'ı açın (http://fritz.box) ve giriş yapın.",
+        (Lang::En, V6Fb1) => "Open the FRITZ!Box in a browser (http://fritz.box) and sign in.",
+
+        (Lang::De, V6Fb2) => "„Internet“ → „Freigaben“ → „Portfreigaben“ → „Gerät für Freigaben hinzufügen“ → dieses Gerät (dede-tv) wählen.",
+        (Lang::Tr, V6Fb2) => "„Internet“ → „Freigaben“ → „Portfreigaben“ → „Gerät für Freigaben hinzufügen“ → bu cihazı (dede-tv) seçin.",
+        (Lang::En, V6Fb2) => "“Internet” → “Permit Access” → “Port Sharing” → “Add Device for Sharing” → choose this device (dede-tv).",
+
+        (Lang::De, V6Fb3) => "„Neue Freigabe“ → „Portfreigabe“: Protokoll UDP, Port 51820, „Freigabe aktivieren für IPv6“ anhaken und speichern.",
+        (Lang::Tr, V6Fb3) => "„Neue Freigabe“ → „Portfreigabe“: protokol UDP, port 51820, „Freigabe aktivieren für IPv6“ işaretleyin ve kaydedin.",
+        (Lang::En, V6Fb3) => "“New Sharing” → “Port Sharing”: protocol UDP, port 51820, tick “Enable sharing for IPv6” and save.",
+
+        (Lang::De, V6Fb4) => "MyFRITZ! einrichten und den MyFRITZ!-Namen dieses Geräts (z. B. dede-tv.xxxx.myfritz.net, steht bei der Freigabe) oben eintragen. DynDNS ist dann nicht nötig.",
+        (Lang::Tr, V6Fb4) => "MyFRITZ!'i kurun ve bu cihazın MyFRITZ! adını (ör. dede-tv.xxxx.myfritz.net, paylaşımda yazar) yukarıya yazın. O zaman DynDNS gerekmez.",
+        (Lang::En, V6Fb4) => "Set up MyFRITZ! and enter this device's MyFRITZ! name (e.g. dede-tv.xxxx.myfritz.net, shown with the sharing) above. DynDNS is then not needed.",
+
+        (Lang::De, V6DynTitle) => "DynDNS (Name folgt der IPv6-Adresse)",
+        (Lang::Tr, V6DynTitle) => "DynDNS (ad IPv6 adresini takip eder)",
+        (Lang::En, V6DynTitle) => "DynDNS (name follows the IPv6 address)",
+
+        (Lang::De, V6DynHint) => "Zum Beispiel kostenlos bei deSEC (desec.io): Namen anlegen, Token erzeugen und diese Update-Adresse eintragen:",
+        (Lang::Tr, V6DynHint) => "Örneğin deSEC'te (desec.io) ücretsiz: ad oluşturun, token alın ve şu güncelleme adresini girin:",
+        (Lang::En, V6DynHint) => "For example free at deSEC (desec.io): create a name and a token, then enter this update address:",
+
+        (Lang::De, V6DynUrl) => "Update-Adresse (mit <ipv6>, wird nicht wieder angezeigt)",
+        (Lang::Tr, V6DynUrl) => "Güncelleme adresi (<ipv6> ile, tekrar gösterilmez)",
+        (Lang::En, V6DynUrl) => "Update address (with <ipv6>, not shown again)",
+
+        (Lang::De, V6DynStatus) => "DynDNS ist eingerichtet. Letzte Aktualisierung:",
+        (Lang::Tr, V6DynStatus) => "DynDNS kurulu. Son güncelleme:",
+        (Lang::En, V6DynStatus) => "DynDNS is set up. Last update:",
+
+        (Lang::De, V6DynOk) => "erfolgreich",
+        (Lang::Tr, V6DynOk) => "başarılı",
+        (Lang::En, V6DynOk) => "successful",
+
+        (Lang::De, V6DynFailed) => "fehlgeschlagen",
+        (Lang::Tr, V6DynFailed) => "başarısız",
+        (Lang::En, V6DynFailed) => "failed",
+
+        (Lang::De, V6DynNoIpv6) => "keine IPv6-Adresse",
+        (Lang::Tr, V6DynNoIpv6) => "IPv6 adresi yok",
+        (Lang::En, V6DynNoIpv6) => "no IPv6 address",
+
+        (Lang::De, V6DynPending) => "läuft gleich",
+        (Lang::Tr, V6DynPending) => "birazdan çalışır",
+        (Lang::En, V6DynPending) => "runs shortly",
+
+        (Lang::De, V6DynOff) => "DynDNS ausschalten",
+        (Lang::Tr, V6DynOff) => "DynDNS'i kapat",
+        (Lang::En, V6DynOff) => "Switch DynDNS off",
+
+        (Lang::De, V6UrlInvalid) => "Bitte eine https-Adresse eingeben, die <ipv6> enthält.",
+        (Lang::Tr, V6UrlInvalid) => "Lütfen <ipv6> içeren bir https adresi girin.",
+        (Lang::En, V6UrlInvalid) => "Please enter an https address that contains <ipv6>.",
+
+        (Lang::De, V6Link) => "IPv6-Fernzugriff einrichten (DS-Lite)",
+        (Lang::Tr, V6Link) => "IPv6 uzaktan erişimi kur (DS-Lite)",
+        (Lang::En, V6Link) => "Set up IPv6 remote access (DS-Lite)",
 
         (Lang::De, CtlTitle) => "Fernbedienung und Lautstärke",
         (Lang::Tr, CtlTitle) => "Kumanda ve ses",

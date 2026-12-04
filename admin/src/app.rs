@@ -9,6 +9,7 @@ use crate::controls;
 use crate::html::{self, Notice};
 use crate::i18n::{Lang, Text};
 use crate::install;
+use crate::ipv6;
 use crate::media;
 use crate::remote;
 use crate::update;
@@ -33,6 +34,9 @@ pub struct Config {
     pub iptv_config: PathBuf,
     pub remote_config: PathBuf,
     pub remote_control_config: PathBuf,
+    pub ipv6_config: PathBuf,
+    pub if_inet6: PathBuf,
+    pub dyndns_status: PathBuf,
     pub tailscale_config: PathBuf,
     pub update_state: PathBuf,
     pub version_file: PathBuf,
@@ -319,8 +323,16 @@ impl App {
                 let started = query_value(&request.query, "n").as_deref() == Some("started");
                 Response::html(200, html::updates(lang, csrf, &state, started))
             }
+            ["remote", "ipv6"] => {
+                Response::html(200, html::ipv6(lang, csrf, &self.ipv6_state(), notice))
+            }
             ["remote"] => {
-                let state = remote::read(&self.config.remote_config);
+                let mut state = remote::read(&self.config.remote_config);
+                // New devices use the IPv6 name (DynDNS or MyFRITZ!) once one
+                // is set: with DS-Lite an older address no longer reaches home.
+                if let Some(name) = self.ipv6_state().name {
+                    state.endpoint = Some(format!("{name}:51820"));
+                }
                 let home = request
                     .host
                     .as_deref()
@@ -339,6 +351,7 @@ impl App {
                             || b == "/iptv"
                             || b == "/remote"
                             || b == "/controls"
+                            || b == "/remote/ipv6"
                     })
                     .unwrap_or("/channels".into());
                 let state = match apply::outcome(&self.config.state_dir, id) {
@@ -457,6 +470,14 @@ impl App {
         html::install(lang, csrf, &self.install_disks(), &state, started, notice)
     }
 
+    fn ipv6_state(&self) -> ipv6::State {
+        ipv6::read(
+            &self.config.ipv6_config,
+            &self.config.if_inet6,
+            &self.config.dyndns_status,
+        )
+    }
+
     fn queued(
         &self,
         queued: std::io::Result<String>,
@@ -489,6 +510,48 @@ impl App {
                 eprintln!("dede-tv-admin: cannot clear device access: {e}");
             }
             return Response::redirect("/remote");
+        }
+        if let ["remote", "ipv6", what @ ..] = parts.as_slice() {
+            let queued = match what {
+                [] => {
+                    let router = ipv6::Router::parse(field(form, "router"));
+                    let name = field(form, "name").trim().to_ascii_lowercase();
+                    match router {
+                        Some(router) if name.is_empty() || ipv6::valid_hostname(&name) => {
+                            apply::submit_ipv6(&self.config.state_dir, router.key(), &name)
+                        }
+                        _ => {
+                            return Response::html(
+                                200,
+                                html::ipv6(
+                                    lang,
+                                    csrf,
+                                    &self.ipv6_state(),
+                                    Some(Notice::Error(Text::V6NameInvalid)),
+                                ),
+                            )
+                        }
+                    }
+                }
+                ["dyndns"] => {
+                    let url = field(form, "url").trim();
+                    if !ipv6::valid_update_url(url) {
+                        return Response::html(
+                            200,
+                            html::ipv6(
+                                lang,
+                                csrf,
+                                &self.ipv6_state(),
+                                Some(Notice::Error(Text::V6UrlInvalid)),
+                            ),
+                        );
+                    }
+                    apply::submit_dyndns(&self.config.state_dir, url)
+                }
+                ["dyndns-off"] => apply::submit_dyndns(&self.config.state_dir, ""),
+                _ => return Response::redirect("/remote/ipv6"),
+            };
+            return self.queued(queued, "/remote/ipv6", request, "IPv6 setting");
         }
         if parts.as_slice() == ["remote", "add"] {
             let (name, endpoint) = (field(form, "name").trim(), field(form, "endpoint").trim());
@@ -989,6 +1052,9 @@ mod tests {
             iptv_config: dir.join("iptv.conf"),
             remote_config: dir.join("remote.conf"),
             remote_control_config: dir.join("remote-control.conf"),
+            ipv6_config: dir.join("ipv6.conf"),
+            if_inet6: dir.join("if_inet6"),
+            dyndns_status: dir.join("dyndns-status.json"),
             tailscale_config: dir.join("tailscale.conf"),
             update_state: dir.join("update.conf"),
             version_file: dir.join("version"),
@@ -1484,6 +1550,96 @@ mod tests {
         assert_eq!(f.app.session_csrf(Some("dede_session=nope")), None);
         assert_eq!(f.app.upload_target(5), Some(f.dir.join("media/film")));
         assert_eq!(f.app.upload_target(6), None);
+    }
+
+    #[test]
+    fn ipv6_router_name_and_dyndns() {
+        let mut f = fixture();
+        let (cookie, csrf) = signed_in(&mut f);
+        fs::write(
+            f.dir.join("if_inet6"),
+            "2a0212340000000002112233fe445566 02 40 00 00   enp0s3\n",
+        )
+        .unwrap();
+        let page = text(&get(&mut f.app, "/remote/ipv6", Some(&cookie)));
+        assert!(page.contains("2a02:1234::211:2233:fe44:5566"));
+        assert!(page.contains(r#"value="vodafone" checked"#) && page.contains("Host Exposure"));
+        assert!(text(&get(&mut f.app, "/remote", Some(&cookie))).contains(r#"href="/remote/ipv6""#));
+
+        post(
+            &mut f.app,
+            "/remote/ipv6",
+            &cookie,
+            &format!("csrf={csrf}&router=fritzbox&name=Dede-TV.abc.myfritz.net"),
+        );
+        let request = pending_request(&f);
+        assert_eq!(
+            (
+                request["kind"].as_str(),
+                request["router"].as_str(),
+                request["name"].as_str()
+            ),
+            (
+                Some("ipv6"),
+                Some("fritzbox"),
+                Some("dede-tv.abc.myfritz.net")
+            )
+        );
+        fs::write(
+            f.dir.join("ipv6.conf"),
+            "ROUTER=fritzbox\nNAME=dede-tv.abc.myfritz.net\nDYNDNS=off\n",
+        )
+        .unwrap();
+        assert!(text(&get(&mut f.app, "/remote/ipv6", Some(&cookie))).contains("MyFRITZ!"));
+        // New WireGuard devices get the name as their suggested address,
+        // also over an address used for earlier devices.
+        fs::write(
+            f.dir.join("remote.conf"),
+            "WG_ENDPOINT=old.example.org:51820\n",
+        )
+        .unwrap();
+        assert!(text(&get(&mut f.app, "/remote", Some(&cookie)))
+            .contains(r#"value="dede-tv.abc.myfritz.net:51820""#));
+
+        for body in ["router=speedport&name=", "router=vodafone&name=bad+name"] {
+            let page = text(&post(
+                &mut f.app,
+                "/remote/ipv6",
+                &cookie,
+                &format!("csrf={csrf}&{body}"),
+            ));
+            assert!(page.contains("role=\"alert\""), "{body}");
+        }
+        let page = text(&post(
+            &mut f.app,
+            "/remote/ipv6/dyndns",
+            &cookie,
+            &format!("csrf={csrf}&url=http%3A%2F%2Fx.de%2F%3Cipv6%3E"),
+        ));
+        assert!(page.contains("role=\"alert\""));
+        assert!(!f
+            .dir
+            .join("state/requests")
+            .read_dir()
+            .unwrap()
+            .any(|_| true));
+        post(
+            &mut f.app,
+            "/remote/ipv6/dyndns",
+            &cookie,
+            &format!("csrf={csrf}&url=https%3A%2F%2Fo.dedyn.io%3At%40update.dedyn.io%2F%3Fmyipv6%3D%3Cipv6%3E"),
+        );
+        assert_eq!(
+            pending_request(&f)["url"].as_str(),
+            Some("https://o.dedyn.io:t@update.dedyn.io/?myipv6=<ipv6>")
+        );
+        post(
+            &mut f.app,
+            "/remote/ipv6/dyndns-off",
+            &cookie,
+            &format!("csrf={csrf}"),
+        );
+        assert_eq!(pending_request(&f)["url"].as_str(), Some(""));
     }
 
     #[test]

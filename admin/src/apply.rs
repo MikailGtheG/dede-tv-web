@@ -107,6 +107,18 @@ pub fn submit_control(
     }
 }
 
+pub fn submit_ipv6(state: &Path, router: &str, name: &str) -> std::io::Result<String> {
+    queue(
+        state,
+        json!({ "kind": "ipv6", "router": router, "name": name }),
+    )
+}
+
+/// `url` empty switches DynDNS off.
+pub fn submit_dyndns(state: &Path, url: &str) -> std::io::Result<String> {
+    queue(state, json!({ "kind": "dyndns", "url": url }))
+}
+
 pub fn submit_volume(state: &Path, start: u8, max: u8) -> std::io::Result<String> {
     queue(
         state,

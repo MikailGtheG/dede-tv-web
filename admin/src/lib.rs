@@ -7,6 +7,7 @@ pub mod controls;
 pub mod html;
 pub mod i18n;
 pub mod install;
+pub mod ipv6;
 pub mod media;
 pub mod remote;
 pub mod update;
