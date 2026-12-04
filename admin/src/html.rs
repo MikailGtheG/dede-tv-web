@@ -362,6 +362,13 @@ pub fn applying(lang: Lang, csrf: &str, state: ApplyState, back: &str) -> String
                 escape(t(lang, Text::Applied))
             ),
         ),
+        ApplyState::Failed(code) if code == "no-key" => (
+            "",
+            format!(
+                r#"<p class="msg" role="alert">{}</p>"#,
+                escape(t(lang, Text::CtlNoKey))
+            ),
+        ),
         ApplyState::Failed(code) => (
             "",
             format!(
@@ -869,6 +876,129 @@ pub fn install(
     page(lang, Text::InstTitle, &logout_form(lang, csrf), &body)
 }
 
+fn action_label(lang: Lang, action: &str) -> String {
+    if let Some(digit) = action.strip_prefix("digit-") {
+        return format!("{} {digit}", t(lang, Text::CtlDigit));
+    }
+    let text = match action {
+        "volume-up" => Text::CtlVolUp,
+        "volume-down" => Text::CtlVolDown,
+        "mute" => Text::CtlMute,
+        "channel-up" => Text::CtlChUp,
+        "channel-down" => Text::CtlChDown,
+        "up" => Text::CtlUp,
+        "down" => Text::CtlDown,
+        "left" => Text::CtlLeft,
+        "right" => Text::CtlRight,
+        "ok" => Text::CtlOk,
+        _ => Text::CtlBack,
+    };
+    t(lang, text).to_string()
+}
+
+pub fn controls(
+    lang: Lang,
+    csrf: &str,
+    state: &crate::controls::State,
+    message: Option<Notice>,
+) -> String {
+    let rows: String = crate::controls::ACTIONS
+        .iter()
+        .map(|action| {
+            let assigned = state.keys.get(*action);
+            let key = assigned
+                .map(|code| escape(&crate::controls::key_name(*code)))
+                .unwrap_or_else(|| format!("<em>{}</em>", escape(t(lang, Text::CtlNone))));
+            let clear = if assigned.is_some() {
+                post_button(
+                    "/controls/clear",
+                    csrf,
+                    &[("action", action)],
+                    t(lang, Text::CtlClear),
+                    "link",
+                )
+            } else {
+                String::new()
+            };
+            format!(
+                "<tr><td>{}</td><td>{}</td><td>{}{}</td></tr>",
+                escape(&action_label(lang, action)),
+                key,
+                post_button(
+                    "/controls/learn",
+                    csrf,
+                    &[("action", action)],
+                    t(lang, Text::CtlLearn),
+                    ""
+                ),
+                clear
+            )
+        })
+        .collect();
+    let remote = state
+        .device
+        .as_deref()
+        .map(|d| format!("<p>{} {}</p>", escape(t(lang, Text::CtlRemote)), escape(d)))
+        .unwrap_or_default();
+    let body = format!(
+        r#"<p><a href="/">← {back}</a></p>
+<h1>{title}</h1>
+{notice}<p>{intro}</p>
+<h2>{volume}</h2>
+<p>{volume_hint}</p>
+<form method="post" action="/controls/volume">{csrf}
+<label>{start_label}<input type="number" name="start" min="0" max="100" value="{start}" required></label>
+<label>{max_label}<input type="number" name="max" min="10" max="100" value="{max}" required></label>
+<button type="submit">{save}</button></form>
+<h2>{keys}</h2>
+<p>{learn_hint}</p>
+{remote}<table class="keys">{rows}</table>
+{clear_all}"#,
+        back = escape(t(lang, Text::Back)),
+        title = escape(t(lang, Text::CtlTitle)),
+        notice = notice(lang, message),
+        intro = escape(t(lang, Text::CtlIntro)),
+        volume = escape(t(lang, Text::CtlVolumeTitle)),
+        volume_hint = escape(t(lang, Text::CtlVolumeHint)),
+        csrf = hidden("csrf", csrf),
+        start_label = escape(t(lang, Text::CtlStart)),
+        start = state.start,
+        max_label = escape(t(lang, Text::CtlMax)),
+        max = state.max,
+        save = escape(t(lang, Text::CtlSave)),
+        keys = escape(t(lang, Text::CtlKeysTitle)),
+        learn_hint = escape(t(lang, Text::CtlLearnHint)),
+        clear_all = if state.keys.is_empty() {
+            String::new()
+        } else {
+            post_button(
+                "/controls/clear-all",
+                csrf,
+                &[],
+                t(lang, Text::CtlClearAll),
+                "danger",
+            )
+        },
+    );
+    page(lang, Text::CtlTitle, &logout_form(lang, csrf), &body)
+}
+
+pub fn control_learned(lang: Lang, csrf: &str, key: &str, device: &str) -> String {
+    let body = format!(
+        r#"<h1>{title}</h1><p class="msg ok" role="status">{learned} {key}{device}</p><p><a class="button" href="/controls">{back}</a></p>"#,
+        title = escape(t(lang, Text::CtlTitle)),
+        learned = escape(t(lang, Text::CtlLearned)),
+        key = escape(key),
+        device = if device.is_empty() {
+            String::new()
+        } else {
+            format!(" ({})", escape(device))
+        },
+        back = escape(t(lang, Text::Back)),
+    );
+    page(lang, Text::CtlTitle, &logout_form(lang, csrf), &body)
+}
+
 pub fn home(lang: Lang, csrf: &str, message: Option<Notice>) -> String {
     let logout = format!(
         r#"<form method="post" action="/logout">{}<button class="link" type="submit">{}</button></form>"#,
@@ -876,13 +1006,14 @@ pub fn home(lang: Lang, csrf: &str, message: Option<Notice>) -> String {
         escape(t(lang, Text::LogOut))
     );
     let body = format!(
-        "<h1>{}</h1>\n{}<p>{}</p>\n<nav class=\"rows\"><a class=\"row\" href=\"/channels\">{}</a><a class=\"row\" href=\"/iptv\">{}</a><a class=\"row\" href=\"/remote\">{}</a><a class=\"row\" href=\"/language\">{}</a><a class=\"row\" href=\"/updates\">{}</a><a class=\"row\" href=\"/system\">{}</a></nav>",
+        "<h1>{}</h1>\n{}<p>{}</p>\n<nav class=\"rows\"><a class=\"row\" href=\"/channels\">{}</a><a class=\"row\" href=\"/iptv\">{}</a><a class=\"row\" href=\"/remote\">{}</a><a class=\"row\" href=\"/controls\">{}</a><a class=\"row\" href=\"/language\">{}</a><a class=\"row\" href=\"/updates\">{}</a><a class=\"row\" href=\"/system\">{}</a></nav>",
         escape(t(lang, Text::HomeTitle)),
         notice(lang, message),
         escape(t(lang, Text::HomeIntro)),
         escape(t(lang, Text::ChannelsTitle)),
         escape(t(lang, Text::IptvTitle)),
         escape(t(lang, Text::RemoteTitle)),
+        escape(t(lang, Text::CtlTitle)),
         escape(t(lang, Text::LanguageTitle)),
         escape(t(lang, Text::UpdTitle)),
         escape(t(lang, Text::SystemTitle))

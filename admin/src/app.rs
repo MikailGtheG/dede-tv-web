@@ -5,6 +5,7 @@ use crate::auth::{
     SetupCode, Throttle,
 };
 use crate::channels::{self, Channel};
+use crate::controls;
 use crate::html::{self, Notice};
 use crate::i18n::{Lang, Text};
 use crate::install;
@@ -31,6 +32,7 @@ pub struct Config {
     pub channels_config: PathBuf,
     pub iptv_config: PathBuf,
     pub remote_config: PathBuf,
+    pub remote_control_config: PathBuf,
     pub tailscale_config: PathBuf,
     pub update_state: PathBuf,
     pub version_file: PathBuf,
@@ -299,6 +301,10 @@ impl App {
                 Response::html(200, html::channel(lang, csrf, &channel, &films, notice))
             }
             ["language"] => Response::html(200, html::language(lang, csrf)),
+            ["controls"] => {
+                let state = controls::read(&self.config.remote_control_config);
+                Response::html(200, html::controls(lang, csrf, &state, notice))
+            }
             ["iptv"] => {
                 let host = apply::iptv_host(&self.config.iptv_config);
                 Response::html(200, html::iptv(lang, csrf, host.as_deref(), None))
@@ -332,6 +338,7 @@ impl App {
                             || b == "/language"
                             || b == "/iptv"
                             || b == "/remote"
+                            || b == "/controls"
                     })
                     .unwrap_or("/channels".into());
                 let state = match apply::outcome(&self.config.state_dir, id) {
@@ -342,6 +349,13 @@ impl App {
                         }
                         if let Some(link) = apply::login_link(&self.config.state_dir, id) {
                             return Response::html(200, html::tailscale_login(lang, csrf, &link));
+                        }
+                        if let Some((key, device)) = apply::learned_key(&self.config.state_dir, id)
+                        {
+                            return Response::html(
+                                200,
+                                html::control_learned(lang, csrf, &key, &device),
+                            );
                         }
                         if let Some(peer) = apply::peer_config(&self.config.state_dir, id) {
                             return Response::html(
@@ -499,6 +513,42 @@ impl App {
                 request,
                 "WireGuard device",
             );
+        }
+        if let ["controls", what] = parts.as_slice() {
+            let action = field(form, "action");
+            let known = controls::ACTIONS.contains(&action);
+            let queued = match *what {
+                "learn" if known => {
+                    apply::submit_control(&self.config.state_dir, "remote-learn", Some(action))
+                }
+                "clear" if known => {
+                    apply::submit_control(&self.config.state_dir, "remote-clear", Some(action))
+                }
+                "clear-all" => apply::submit_control(&self.config.state_dir, "remote-clear", None),
+                "volume" => {
+                    let start = field(form, "start").trim().parse::<u8>();
+                    let max = field(form, "max").trim().parse::<u8>();
+                    match (start, max) {
+                        (Ok(start), Ok(max)) if (10..=100).contains(&max) && start <= max => {
+                            apply::submit_volume(&self.config.state_dir, start, max)
+                        }
+                        _ => {
+                            let state = controls::read(&self.config.remote_control_config);
+                            return Response::html(
+                                200,
+                                html::controls(
+                                    lang,
+                                    csrf,
+                                    &state,
+                                    Some(Notice::Error(Text::CtlVolumeInvalid)),
+                                ),
+                            );
+                        }
+                    }
+                }
+                _ => return Response::redirect("/controls"),
+            };
+            return self.queued(queued, "/controls", request, "remote control change");
         }
         if parts.as_slice() == ["install"] {
             let disk = field(form, "disk");
@@ -938,6 +988,7 @@ mod tests {
             channels_config: dir.join("virtual-channels.conf"),
             iptv_config: dir.join("iptv.conf"),
             remote_config: dir.join("remote.conf"),
+            remote_control_config: dir.join("remote-control.conf"),
             tailscale_config: dir.join("tailscale.conf"),
             update_state: dir.join("update.conf"),
             version_file: dir.join("version"),
@@ -1433,6 +1484,89 @@ mod tests {
         assert_eq!(f.app.session_csrf(Some("dede_session=nope")), None);
         assert_eq!(f.app.upload_target(5), Some(f.dir.join("media/film")));
         assert_eq!(f.app.upload_target(6), None);
+    }
+
+    #[test]
+    fn controls_learn_keys_and_set_the_volume() {
+        let mut f = fixture();
+        let (cookie, csrf) = signed_in(&mut f);
+        fs::write(
+            f.dir.join("remote-control.conf"),
+            "VOLUME_START=30\nVOLUME_MAX=70\nDEVICE=1d57:ad03\nKEY_115=volume-up\n",
+        )
+        .unwrap();
+        let page = text(&get(&mut f.app, "/controls", Some(&cookie)));
+        assert!(
+            page.contains("Vol +") && page.contains(r#"value="70""#) && page.contains("1d57:ad03")
+        );
+        assert!(text(&get(&mut f.app, "/", Some(&cookie))).contains(r#"href="/controls""#));
+
+        let reply = post(
+            &mut f.app,
+            "/controls/learn",
+            &cookie,
+            &format!("csrf={csrf}&action=channel-up"),
+        );
+        let location = header(&reply, "Location").unwrap().to_string();
+        assert!(location.ends_with("?back=/controls"));
+        let request = pending_request(&f);
+        assert_eq!(
+            (request["kind"].as_str(), request["action"].as_str()),
+            (Some("remote-learn"), Some("channel-up"))
+        );
+        let id = request["id"].as_str().unwrap();
+        let results = f.dir.join("state/results");
+        fs::create_dir_all(&results).unwrap();
+        fs::write(
+            results.join(format!("{id}.json")),
+            serde_json::json!({"id": id, "ok": true, "key": "KEY_PAGEUP", "device_name": "G10S <b>"}).to_string(),
+        )
+        .unwrap();
+        let shown = text(&get(&mut f.app, &location, Some(&cookie)));
+        assert!(shown.contains("KEY_PAGEUP") && shown.contains("G10S &lt;b&gt;"));
+
+        // Unknown actions are not queued.
+        post(
+            &mut f.app,
+            "/controls/learn",
+            &cookie,
+            &format!("csrf={csrf}&action=reboot"),
+        );
+        assert!(!f
+            .dir
+            .join("state/requests")
+            .read_dir()
+            .unwrap()
+            .any(|_| true));
+
+        post(
+            &mut f.app,
+            "/controls/volume",
+            &cookie,
+            &format!("csrf={csrf}&start=20&max=60"),
+        );
+        let request = pending_request(&f);
+        assert_eq!(
+            (
+                request["kind"].as_str(),
+                request["start"].as_u64(),
+                request["max"].as_u64()
+            ),
+            (Some("volume"), Some(20), Some(60))
+        );
+        let refused = text(&post(
+            &mut f.app,
+            "/controls/volume",
+            &cookie,
+            &format!("csrf={csrf}&start=80&max=60"),
+        ));
+        assert!(refused.contains("role=\"alert\""));
+        assert!(!f
+            .dir
+            .join("state/requests")
+            .read_dir()
+            .unwrap()
+            .any(|_| true));
     }
 
     #[test]

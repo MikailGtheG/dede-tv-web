@@ -95,6 +95,34 @@ pub fn submit_maintenance(state: &Path, kind: &'static str) -> std::io::Result<S
 }
 
 /// Copy the running image onto `disk` (a name from install::disks).
+/// `remote-learn` {action}, `remote-clear` {action} or {all}.
+pub fn submit_control(
+    state: &Path,
+    kind: &'static str,
+    action: Option<&str>,
+) -> std::io::Result<String> {
+    match action {
+        Some(action) => queue(state, json!({ "kind": kind, "action": action })),
+        None => queue(state, json!({ "kind": kind, "all": true })),
+    }
+}
+
+pub fn submit_volume(state: &Path, start: u8, max: u8) -> std::io::Result<String> {
+    queue(
+        state,
+        json!({ "kind": "volume", "start": start, "max": max }),
+    )
+}
+
+/// Key and remote name answered to a `remote-learn` request.
+pub fn learned_key(state: &Path, id: &str) -> Option<(String, String)> {
+    let key = answer_field(state, id, "key")?;
+    let device = answer_field(state, id, "device_name").unwrap_or_default();
+    let printable = |s: &str| !s.chars().any(char::is_control);
+    (key.len() <= 32 && printable(&key) && device.len() <= 120 && printable(&device))
+        .then_some((key, device))
+}
+
 pub fn submit_install(state: &Path, disk: &str) -> std::io::Result<String> {
     queue(state, json!({ "kind": "install", "disk": disk }))
 }

@@ -18,7 +18,7 @@ truncate -s 1210M "$work/media/dede-film/Hababam Sınıfı.mp4"
 port=18099
 export DEDE_ADMIN_LISTEN="127.0.0.1:$port" DEDE_ADMIN_STATE="$work/state" DEDE_ADMIN_RUNTIME="$work/run" \
   DEDE_UI_CONFIG="$work/ui.conf" DEDE_CHANNELS_CONFIG="$work/vc.conf" DEDE_MEDIA_ROOT="$work/media" \
-  DEDE_IPTV_CONFIG="$work/iptv.conf" DEDE_REMOTE_CONFIG="$work/remote.conf" DEDE_TS_CONFIG="$work/tailscale.conf" DEDE_UPDATE_STATE="$work/update.conf" DEDE_VERSION_FILE="$work/version" DEDE_SYS_BLOCK="$work/sys-block" DEDE_MOUNTS="$work/mounts"
+  DEDE_IPTV_CONFIG="$work/iptv.conf" DEDE_REMOTE_CONFIG="$work/remote.conf" DEDE_REMOTE_CONTROL_CONFIG="$work/remote-control.conf" DEDE_TS_CONFIG="$work/tailscale.conf" DEDE_UPDATE_STATE="$work/update.conf" DEDE_VERSION_FILE="$work/version" DEDE_SYS_BLOCK="$work/sys-block" DEDE_MOUNTS="$work/mounts"
 "$here/target/release/dede-tv-admin" 2>/dev/null & pid=$!
 trap 'kill $pid 2>/dev/null; rm -rf "$work"' EXIT
 url="http://127.0.0.1:$port"
@@ -55,6 +55,12 @@ mkdir -p "$work/state/results"; echo '{"ok":true}' > "$work/state/results/$id.js
 shot applied "${loc#$url}" 430 700
 shot iptv /iptv 430 1100
 shot language /language 430 900
+printf 'VOLUME_START=40\nVOLUME_MAX=80\nDEVICE=1d57:ad03\nKEY_115=volume-up\nKEY_114=volume-down\nKEY_103=up\nKEY_108=down\nKEY_28=ok\nKEY_158=back\n' > "$work/remote-control.conf"
+shot controls /controls 430 2200
+loc=$(curl -fs -b "$jar" -H "Origin: $url" --data "csrf=$csrf&action=channel-up" -o /dev/null -w '%{redirect_url}' "$url/controls/learn")
+id=$(echo "$loc" | grep -o '/apply/[0-9a-f]*' | cut -d/ -f3)
+echo '{"ok":true,"key":"KEY_PAGEUP","device_name":"G10S Air Mouse"}' > "$work/state/results/$id.json"
+shot control-learned "${loc#$url}" 430 700
 shot remote /remote 430 1900
 loc=$(curl -fs -b "$jar" -H "Origin: $url" --data "csrf=$csrf&name=Tablet&endpoint=haus.example.org" -o /dev/null -w '%{redirect_url}' "$url/remote/add")
 id=$(echo "$loc" | grep -o '/apply/[0-9a-f]*' | cut -d/ -f3)
