@@ -988,7 +988,7 @@ pub fn install(
                 }
                 format!(
                     r#"{failed}<form method="post" action="/install">{token}
-<p>{choose}</p>{options}
+<p>{choose}</p><div>{options}</div>
 <label class="choice"><input type="checkbox" name="confirm" value="1" required> {confirm}</label>
 <button type="submit" class="danger">{start}</button></form>"#,
                     token = hidden("csrf", csrf),
