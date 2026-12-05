@@ -467,12 +467,20 @@ pub fn place_films(stage: &Path, media_root: &Path, settings: &Settings) -> io::
                 added += 1;
             }
         }
+        // The order only matters where it differs from the folder's; a folder
+        // the console may not write to (made by the system) keeps its own.
+        let current: Vec<String> = media::list(&dir)?.into_iter().map(|f| f.name).collect();
         if let Some(order) = settings
             .order
             .get(&channel.folder)
-            .filter(|o| !o.is_empty())
+            .filter(|o| **o != current)
         {
-            media::write_order(&dir, order)?;
+            if let Err(e) = media::write_order(&dir, order) {
+                eprintln!(
+                    "dede-tv-admin: play order of {} not restored: {e}",
+                    channel.folder
+                );
+            }
         }
     }
     Ok(added)
@@ -633,6 +641,15 @@ mod tests {
             b"long name"
         );
         assert_eq!(media::read_order(&root.join("film")), ["b.mp4", "a.mp4"]);
+        // A folder that cannot take the order file does not stop the restore.
+        use std::os::unix::fs::PermissionsExt;
+        fs::remove_file(root.join("film").join(media::ORDER_FILE)).unwrap();
+        fs::set_permissions(root.join("film"), fs::Permissions::from_mode(0o555)).unwrap();
+        assert_eq!(
+            place_films(&dir.join("stage-7"), &root, &sample()).unwrap(),
+            0
+        );
+        fs::set_permissions(root.join("film"), fs::Permissions::from_mode(0o755)).unwrap();
         fs::remove_dir_all(dir).unwrap();
     }
 
