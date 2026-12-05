@@ -7,8 +7,8 @@ use std::path::Path;
 use std::time::Duration;
 
 const MAX_FRAME: u64 = 2 * 1024 * 1024;
-/// dede-live waits up to 5 s for the next frame (ffmpeg starting).
-const FRAME_TIMEOUT: Duration = Duration::from_secs(8);
+/// dede-live waits up to 8 s for the next frame (ffmpeg starting).
+const FRAME_TIMEOUT: Duration = Duration::from_secs(12);
 
 pub fn press(socket: &Path, action: &str) -> io::Result<()> {
     if !ACTIONS.contains(&action) {
