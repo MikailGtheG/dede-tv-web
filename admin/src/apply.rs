@@ -148,6 +148,11 @@ pub fn submit_restore(state: &Path, settings: &crate::backup::Settings) -> std::
     queue(state, request)
 }
 
+/// `output`: `auto`, `internal` or `hdmi:<card>:<pin>` (audio::valid).
+pub fn submit_audio(state: &Path, output: &str) -> std::io::Result<String> {
+    queue(state, json!({ "kind": "audio", "output": output }))
+}
+
 /// `devmode-on` or `devmode-off`.
 pub fn submit_devmode(state: &Path, kind: &'static str) -> std::io::Result<String> {
     queue(state, json!({ "kind": kind }))

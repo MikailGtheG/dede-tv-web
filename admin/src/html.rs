@@ -1310,10 +1310,73 @@ fn action_label(lang: Lang, action: &str) -> String {
     t(lang, text).to_string()
 }
 
+/// Sound output choice: automatic, each HDMI/DisplayPort output, built-in.
+fn audio_section(lang: Lang, csrf: &str, outputs: &[crate::audio::Output], chosen: &str) -> String {
+    let option = |value: &str, label: String| {
+        format!(
+            r#"<label class="choice"><input type="radio" name="output" value="{}"{}> {}</label>"#,
+            escape(value),
+            if value == chosen { " checked" } else { "" },
+            escape(&label)
+        )
+    };
+    let mut options = option("auto", t(lang, Text::AudioAuto).to_string());
+    for (number, output) in outputs.iter().enumerate() {
+        let label = match &output.name {
+            Some(name) if !name.is_empty() => {
+                format!(
+                    "{}: {} ({} {})",
+                    t(lang, Text::AudioTv),
+                    name,
+                    t(lang, Text::AudioOutput),
+                    number + 1
+                )
+            }
+            Some(_) => format!(
+                "{} ({} {})",
+                t(lang, Text::AudioTv),
+                t(lang, Text::AudioOutput),
+                number + 1
+            ),
+            None => format!(
+                "{} {} – {}",
+                t(lang, Text::AudioOutput),
+                number + 1,
+                t(lang, Text::AudioNotConnected)
+            ),
+        };
+        options.push_str(&option(&output.key, label));
+    }
+    options.push_str(&option(
+        "internal",
+        t(lang, Text::AudioInternal).to_string(),
+    ));
+    format!(
+        r#"<h2>{title}</h2>
+<p>{hint}</p>
+<form method="post" action="/controls/audio">{token}
+{options}
+<button type="submit">{save}</button></form>
+{test}"#,
+        title = escape(t(lang, Text::AudioTitle)),
+        hint = escape(t(lang, Text::AudioHint)),
+        token = hidden("csrf", csrf),
+        save = escape(t(lang, Text::CtlSave)),
+        test = post_button(
+            "/controls/audio/test",
+            csrf,
+            &[],
+            t(lang, Text::AudioTest),
+            ""
+        ),
+    )
+}
+
 pub fn controls(
     lang: Lang,
     csrf: &str,
     state: &crate::controls::State,
+    audio: (&[crate::audio::Output], &str),
     message: Option<Notice>,
 ) -> String {
     let mut rows = String::new();
@@ -1363,6 +1426,7 @@ pub fn controls(
 <label>{start_label}<input type="number" name="start" min="0" max="100" value="{start}" required></label>
 <label>{max_label}<input type="number" name="max" min="10" max="100" value="{max}" required></label>
 <button type="submit">{save}</button></form>
+{audio}
 <h2>{keys}</h2>
 <p>{learn_hint}</p>
 {remote}<table class="keys">{rows}</table>
@@ -1379,6 +1443,7 @@ pub fn controls(
         max_label = escape(t(lang, Text::CtlMax)),
         max = state.max,
         save = escape(t(lang, Text::CtlSave)),
+        audio = audio_section(lang, csrf, audio.0, audio.1),
         keys = escape(t(lang, Text::CtlKeysTitle)),
         learn_hint = escape(t(lang, Text::CtlLearnHint)),
         clear_all = if state.keys.is_empty() {
