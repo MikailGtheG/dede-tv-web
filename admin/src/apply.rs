@@ -148,6 +148,11 @@ pub fn submit_restore(state: &Path, settings: &crate::backup::Settings) -> std::
     queue(state, request)
 }
 
+/// `devmode-on` or `devmode-off`.
+pub fn submit_devmode(state: &Path, kind: &'static str) -> std::io::Result<String> {
+    queue(state, json!({ "kind": kind }))
+}
+
 pub fn submit_install(state: &Path, disk: &str) -> std::io::Result<String> {
     queue(state, json!({ "kind": "install", "disk": disk }))
 }
@@ -200,6 +205,20 @@ pub fn login_link(state: &Path, id: &str) -> Option<String> {
 
 /// Drop the device's private key from the answer once it was taken over.
 pub fn forget_peer(state: &Path, id: &str) -> std::io::Result<()> {
+    forget(state, id, "peer")
+}
+
+/// Private SSH key of the developer mode, answered once.
+pub fn dev_key(state: &Path, id: &str) -> Option<String> {
+    answer_field(state, id, "key")
+        .filter(|k| k.starts_with("-----BEGIN OPENSSH PRIVATE KEY-----") && k.len() <= 1024)
+}
+
+pub fn forget_dev_key(state: &Path, id: &str) -> std::io::Result<()> {
+    forget(state, id, "key")
+}
+
+fn forget(state: &Path, id: &str, name: &str) -> std::io::Result<()> {
     if !valid_id(id) {
         return Ok(());
     }
@@ -211,11 +230,17 @@ pub fn forget_peer(state: &Path, id: &str) -> std::io::Result<()> {
         return Ok(());
     };
     if let Some(map) = value.as_object_mut() {
-        if map.remove("peer").is_some() {
+        if map.remove(name).is_some() {
             write_private(&path, value.to_string().as_bytes())?;
         }
     }
     Ok(())
+}
+
+/// Seconds the developer mode stays on, from the helper's end time.
+pub fn devmode_left(until_file: &Path, now_unix: u64) -> Option<u64> {
+    let until: u64 = fs::read_to_string(until_file).ok()?.trim().parse().ok()?;
+    until.checked_sub(now_unix).filter(|left| *left > 0)
 }
 
 /// Same basic rule as the device: http(s), no blanks or control characters.

@@ -749,7 +749,89 @@ pub fn wireguard_peer(lang: Lang, csrf: &str, id: &str, config: &str) -> String 
     page(lang, Text::WgPeerTitle, &logout_form(lang, csrf), &body)
 }
 
-pub fn system(lang: Lang, csrf: &str, film_bytes: u64, message: Option<Notice>) -> String {
+fn hours_minutes(lang: Lang, seconds: u64) -> String {
+    let minutes = seconds.div_ceil(60);
+    format!(
+        "{} {} {} {}",
+        minutes / 60,
+        t(lang, Text::DiagHours),
+        minutes % 60,
+        t(lang, Text::DiagMinutes)
+    )
+}
+
+pub fn devmode_banner(lang: Lang, left: u64) -> String {
+    format!(
+        r#"<p class="devmode" role="status"><a href="/system#devmode">{} {}</a></p>
+"#,
+        escape(t(lang, Text::DevActive)),
+        escape(&hours_minutes(lang, left))
+    )
+}
+
+/// Developer mode on the system page: on with the password, or how to
+/// sign in and off while it runs.
+fn devmode_section(lang: Lang, csrf: &str, devmode: Option<(u64, String)>) -> String {
+    let state = match devmode {
+        Some((left, host)) => format!(
+            r#"<p class="msg warn" role="status">{active} {left}</p>
+<p>{ssh}</p>
+<pre class="config">ssh -i dede-tv-dev.key root@{host}</pre>
+{off}"#,
+            active = escape(t(lang, Text::DevActive)),
+            left = escape(&hours_minutes(lang, left)),
+            ssh = escape(t(lang, Text::DevSsh)),
+            host = escape(&host),
+            off = post_button("/system/devmode/off", csrf, &[], t(lang, Text::DevOff), ""),
+        ),
+        None => format!(
+            r#"<form method="post" action="/system/devmode/on">{token}
+<label for="dev-password">{password}</label>
+<input id="dev-password" name="password" type="password" autocomplete="current-password" required>
+<button class="danger" type="submit">{on}</button>
+</form>"#,
+            token = hidden("csrf", csrf),
+            password = escape(t(lang, Text::DevPassword)),
+            on = escape(t(lang, Text::DevOn)),
+        ),
+    };
+    format!(
+        r#"<h2 id="devmode">{title}</h2>
+<p>{hint}</p>
+{state}"#,
+        title = escape(t(lang, Text::DevTitle)),
+        hint = escape(t(lang, Text::DevHint)),
+    )
+}
+
+/// The new developer key, downloadable once.
+pub fn devmode_key(lang: Lang, csrf: &str, id: &str) -> String {
+    let body = format!(
+        r#"<h1>{title}</h1>
+<p>{hint}</p>
+{download}
+<p><a href="/system">← {back}</a></p>"#,
+        title = escape(t(lang, Text::DevKeyTitle)),
+        hint = escape(t(lang, Text::DevKeyHint)),
+        download = post_button(
+            &format!("/system/devmode/key/{id}"),
+            csrf,
+            &[],
+            t(lang, Text::DevKeyDownload),
+            ""
+        ),
+        back = escape(t(lang, Text::Back)),
+    );
+    page(lang, Text::DevKeyTitle, &logout_form(lang, csrf), &body)
+}
+
+pub fn system(
+    lang: Lang,
+    csrf: &str,
+    film_bytes: u64,
+    devmode: Option<(u64, String)>,
+    message: Option<Notice>,
+) -> String {
     let body = format!(
         r#"<p><a href="/">← {back}</a></p>
 <h1>{title}</h1>
@@ -776,7 +858,8 @@ pub fn system(lang: Lang, csrf: &str, film_bytes: u64, message: Option<Notice>) 
 <p><a class="row" href="/install">{install}</a></p>
 <h2>{reboot}</h2>
 <p>{reboot_hint}</p>
-{reboot_button}"#,
+{reboot_button}
+{devmode}"#,
         back = escape(t(lang, Text::Back)),
         title = escape(t(lang, Text::SystemTitle)),
         notice = notice(lang, message),
@@ -806,6 +889,7 @@ pub fn system(lang: Lang, csrf: &str, film_bytes: u64, message: Option<Notice>) 
         install = escape(t(lang, Text::InstTitle)),
         reboot_hint = escape(t(lang, Text::RebootHint)),
         reboot_button = post_button("/system/reboot", csrf, &[], t(lang, Text::Reboot), "danger"),
+        devmode = devmode_section(lang, csrf, devmode),
     );
     page(lang, Text::SystemTitle, &logout_form(lang, csrf), &body)
 }

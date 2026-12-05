@@ -53,6 +53,8 @@ pub struct Config {
     pub press_socket: PathBuf,
     /// dede-live's socket for the live picture.
     pub live_socket: PathBuf,
+    /// End of the developer mode (unix time), written by the root helper.
+    pub devmode_until: PathBuf,
 }
 
 pub struct Request {
@@ -220,7 +222,7 @@ impl App {
                     Response::redirect("/setup")
                 } else if let Some(token) = session {
                     let csrf = self.sessions.get(&token, now).unwrap().csrf.clone();
-                    Response::html(200, html::home(lang, &csrf, None))
+                    self.with_devmode(lang, Response::html(200, html::home(lang, &csrf, None)))
                 } else {
                     Response::redirect("/login")
                 }
@@ -264,12 +266,54 @@ impl App {
             _ => match session {
                 Some(token) => {
                     let csrf = self.sessions.get(&token, now).unwrap().csrf.clone();
-                    self.signed_in(request, lang, &csrf)
+                    let reply = self.signed_in(request, lang, &csrf);
+                    self.with_devmode(lang, reply)
                 }
                 None if self.passwords.is_set() => Response::redirect("/login"),
                 None => Response::redirect("/setup"),
             },
         }
+    }
+
+    fn devmode_left(&self) -> Option<u64> {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs());
+        apply::devmode_left(&self.config.devmode_until, now)
+    }
+
+    /// While the developer mode is on, every signed-in page says so.
+    fn with_devmode(&self, lang: Lang, mut reply: Response) -> Response {
+        let Some(left) = self.devmode_left() else {
+            return reply;
+        };
+        let page = reply
+            .headers
+            .iter()
+            .any(|(name, value)| *name == "Content-Type" && value.starts_with("text/html"));
+        if page {
+            let banner = format!("<body>\n{}", html::devmode_banner(lang, left));
+            reply.body = String::from_utf8_lossy(&reply.body)
+                .replacen("<body>\n", &banner, 1)
+                .into_bytes();
+        }
+        reply
+    }
+
+    fn system_page(
+        &self,
+        request: &Request,
+        lang: Lang,
+        csrf: &str,
+        notice: Option<Notice>,
+    ) -> Response {
+        let devmode = self
+            .devmode_left()
+            .map(|left| (left, ssh_host(request.host.as_deref())));
+        Response::html(
+            200,
+            html::system(lang, csrf, self.film_bytes(), devmode, notice),
+        )
     }
 
     /// Session token's CSRF value if the request carries a valid session.
@@ -449,7 +493,7 @@ impl App {
                 let host = apply::iptv_host(&self.config.iptv_config);
                 Response::html(200, html::iptv(lang, csrf, host.as_deref(), None))
             }
-            ["system"] => Response::html(200, html::system(lang, csrf, self.film_bytes(), notice)),
+            ["system"] => self.system_page(request, lang, csrf, notice),
             ["system", "restore", token] => {
                 let Some(stage) = backup::stage_dir(&self.config.media_root, token) else {
                     return Response::redirect("/system");
@@ -506,6 +550,7 @@ impl App {
                             || b == "/remote"
                             || b == "/controls"
                             || b == "/remote/ipv6"
+                            || b == "/system"
                     })
                     .unwrap_or("/channels".into());
                 let state = match apply::outcome(&self.config.state_dir, id) {
@@ -523,6 +568,9 @@ impl App {
                                 200,
                                 html::control_learned(lang, csrf, &key, &device),
                             );
+                        }
+                        if apply::dev_key(&self.config.state_dir, id).is_some() {
+                            return Response::html(200, html::devmode_key(lang, csrf, id));
                         }
                         if let Some(peer) = apply::peer_config(&self.config.state_dir, id) {
                             return Response::html(
@@ -853,6 +901,9 @@ impl App {
                 "restore",
             );
         }
+        if let ["system", "devmode", what @ ..] = parts.as_slice() {
+            return self.post_devmode(request, lang, csrf, form, what);
+        }
         if let ["system", action] = parts.as_slice() {
             let kind = match *action {
                 "diagnostics" => "diagnostics",
@@ -1095,6 +1146,82 @@ impl App {
         }
     }
 
+    fn post_devmode(
+        &mut self,
+        request: &Request,
+        lang: Lang,
+        csrf: &str,
+        form: &[(String, String)],
+        what: &[&str],
+    ) -> Response {
+        let state = &self.config.state_dir;
+        match what {
+            ["on"] => {
+                let now = Instant::now();
+                if !self.throttle.allowed(request.remote, now) {
+                    return self.system_page(
+                        request,
+                        lang,
+                        csrf,
+                        Some(Notice::Error(Text::TooManyAttempts)),
+                    );
+                }
+                if !self.passwords.verify(field(form, "password")) {
+                    self.throttle.failed(request.remote, now);
+                    eprintln!(
+                        "dede-tv-admin: developer mode refused (password) from {}",
+                        request.remote
+                    );
+                    return self.system_page(
+                        request,
+                        lang,
+                        csrf,
+                        Some(Notice::Error(Text::WrongPassword)),
+                    );
+                }
+                self.throttle.succeeded(request.remote);
+                self.queued(
+                    apply::submit_devmode(state, "devmode-on"),
+                    "/system",
+                    request,
+                    "developer mode",
+                )
+            }
+            ["off"] => self.queued(
+                apply::submit_devmode(state, "devmode-off"),
+                "/system",
+                request,
+                "developer mode off",
+            ),
+            ["key", id] => {
+                let Some(key) = apply::dev_key(state, id) else {
+                    return Response::redirect("/system?n=dev-key-gone");
+                };
+                if let Err(e) = apply::forget_dev_key(state, id) {
+                    eprintln!("dede-tv-admin: cannot delete the developer key: {e}");
+                    return Response::redirect("/system?n=save-failed");
+                }
+                eprintln!(
+                    "dede-tv-admin: developer key downloaded from {}",
+                    request.remote
+                );
+                Response {
+                    status: 200,
+                    headers: vec![
+                        ("Content-Type", "application/octet-stream".into()),
+                        (
+                            "Content-Disposition",
+                            r#"attachment; filename="dede-tv-dev.key""#.into(),
+                        ),
+                        ("Cache-Control", "no-store".into()),
+                    ],
+                    body: key.into_bytes(),
+                }
+            }
+            _ => Response::html(404, html::rejected(lang)),
+        }
+    }
+
     fn post_setup(&mut self, request: &Request, lang: Lang, now: Instant) -> Response {
         if self.passwords.is_set() {
             return Response::redirect("/");
@@ -1194,7 +1321,26 @@ fn notice_from_query(query: &str) -> Option<Notice> {
         "order-saved" => Some(Notice::Ok(Text::OrderSaved)),
         "restore-bad" => Some(Notice::Error(Text::RestoreBad)),
         "restore-needs-install" => Some(Notice::Error(Text::RestoreNeedsInstall)),
+        "dev-key-gone" => Some(Notice::Error(Text::DevKeyGone)),
         _ => None,
+    }
+}
+
+/// Address for the SSH hint: the console's host without its port.
+fn ssh_host(host: Option<&str>) -> String {
+    let host = host.unwrap_or_default();
+    let bare = match host.strip_prefix('[') {
+        Some(rest) => rest.split(']').next().unwrap_or_default(),
+        None => host.split(':').next().unwrap_or_default(),
+    };
+    if !bare.is_empty()
+        && bare
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || ".-:".contains(c))
+    {
+        bare.to_string()
+    } else {
+        "dede-tv".to_string()
     }
 }
 
@@ -1325,6 +1471,7 @@ mod tests {
             media_root: dir.join("media"),
             press_socket: dir.join("press.sock"),
             live_socket: dir.join("live.sock"),
+            devmode_until: dir.join("devmode-until"),
         });
         Fixture { app, dir }
     }
@@ -1638,6 +1785,102 @@ mod tests {
         let value = serde_json::from_slice(&fs::read(entry.path()).unwrap()).unwrap();
         fs::remove_file(entry.path()).unwrap();
         value
+    }
+
+    #[test]
+    fn developer_mode_needs_the_password_and_its_key_downloads_once() {
+        let mut f = fixture();
+        let (cookie, csrf) = signed_in(&mut f);
+        let refused = post(
+            &mut f.app,
+            "/system/devmode/on",
+            &cookie,
+            &format!("csrf={csrf}&password=falsch"),
+        );
+        assert!(
+            text(&refused).contains(&html::escape(crate::i18n::t(Lang::De, Text::WrongPassword)))
+        );
+        assert!(
+            !f.dir.join("state/requests").exists()
+                || fs::read_dir(f.dir.join("state/requests"))
+                    .unwrap()
+                    .next()
+                    .is_none()
+        );
+        let on = post(
+            &mut f.app,
+            "/system/devmode/on",
+            &cookie,
+            &format!("csrf={csrf}&password=Mein+Passwort%21"),
+        );
+        assert!(header(&on, "Location").unwrap().ends_with("?back=/system"));
+        let request = pending_request(&f);
+        assert_eq!(request["kind"], "devmode-on");
+        // The helper answers with the key and the end time.
+        let id = request["id"].as_str().unwrap().to_string();
+        fs::create_dir_all(f.dir.join("state/results")).unwrap();
+        let key = "-----BEGIN OPENSSH PRIVATE KEY-----\nabc\n-----END OPENSSH PRIVATE KEY-----\n";
+        fs::write(
+            f.dir.join(format!("state/results/{id}.json")),
+            serde_json::json!({"id": id, "ok": true, "key": key}).to_string(),
+        )
+        .unwrap();
+        let until = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs()
+            + 8 * 3600;
+        fs::write(f.dir.join("devmode-until"), format!("{until}\n")).unwrap();
+        let page = text(&get(&mut f.app, &format!("/apply/{id}"), Some(&cookie)));
+        assert!(page.contains(&format!(r#"action="/system/devmode/key/{id}""#)));
+        assert!(page.contains(r#"<p class="devmode" role="status">"#));
+        assert!(!page.contains("PRIVATE KEY"));
+        let download = post(
+            &mut f.app,
+            &format!("/system/devmode/key/{id}"),
+            &cookie,
+            &format!("csrf={csrf}"),
+        );
+        assert_eq!(text(&download), key);
+        assert!(header(&download, "Content-Disposition")
+            .unwrap()
+            .contains("dede-tv-dev.key"));
+        let again = post(
+            &mut f.app,
+            &format!("/system/devmode/key/{id}"),
+            &cookie,
+            &format!("csrf={csrf}"),
+        );
+        assert_eq!(header(&again, "Location"), Some("/system?n=dev-key-gone"));
+        assert!(
+            !fs::read_to_string(f.dir.join(format!("state/results/{id}.json")))
+                .unwrap()
+                .contains("PRIVATE")
+        );
+        // While on: the system page says how to sign in and offers "off".
+        let system = text(&get(&mut f.app, "/system", Some(&cookie)));
+        assert!(system.contains("8 Std. 0 Min."));
+        assert!(system.contains("root@tv"));
+        assert!(system.contains(r#"action="/system/devmode/off""#));
+        post(
+            &mut f.app,
+            "/system/devmode/off",
+            &cookie,
+            &format!("csrf={csrf}"),
+        );
+        assert_eq!(pending_request(&f)["kind"], "devmode-off");
+        fs::remove_file(f.dir.join("devmode-until")).unwrap();
+        let system = text(&get(&mut f.app, "/system", Some(&cookie)));
+        assert!(!system.contains(r#"class="devmode""#));
+        assert!(system.contains(r#"action="/system/devmode/on""#));
+    }
+
+    #[test]
+    fn ssh_hint_uses_the_console_address() {
+        assert_eq!(ssh_host(Some("192.168.178.20:8080")), "192.168.178.20");
+        assert_eq!(ssh_host(Some("[fd00::5]:8080")), "fd00::5");
+        assert_eq!(ssh_host(Some("<script>")), "dede-tv");
+        assert_eq!(ssh_host(None), "dede-tv");
     }
 
     #[test]
