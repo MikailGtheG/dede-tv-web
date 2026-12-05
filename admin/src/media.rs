@@ -127,8 +127,8 @@ pub fn space(dir: &Path) -> Option<(u64, u64)> {
     if unsafe { libc::statvfs(path.as_ptr(), &mut stat) } != 0 {
         return None;
     }
-    let unit = stat.f_frsize as u64;
-    Some((stat.f_bavail as u64 * unit, stat.f_blocks as u64 * unit))
+    let unit = stat.f_frsize;
+    Some((stat.f_bavail * unit, stat.f_blocks * unit))
 }
 
 pub fn delete(dir: &Path, name: &str) -> io::Result<()> {
