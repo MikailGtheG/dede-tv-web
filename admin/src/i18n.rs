@@ -275,6 +275,14 @@ pub enum Text {
     UpdCheck,
     UpdInstall,
     UpdInstallHint,
+    TvTitle,
+    TvIntro,
+    TvPicture,
+    TvPaused,
+    TvOffline,
+    TvVolume,
+    TvChannel,
+    TvKeys,
 }
 
 pub fn t(lang: Lang, text: Text) -> &'static str {
@@ -1168,6 +1176,38 @@ pub fn t(lang: Lang, text: Text) -> &'static str {
         (Lang::De, CtlDigit) => "Ziffer",
         (Lang::Tr, CtlDigit) => "Rakam",
         (Lang::En, CtlDigit) => "Digit",
+
+        (Lang::De, TvTitle) => "Fernseher steuern",
+        (Lang::Tr, TvTitle) => "Televizyonu yönet",
+        (Lang::En, TvTitle) => "Control the TV",
+
+        (Lang::De, TvIntro) => "Das Bild zeigt, was gerade auf dem Fernseher läuft. Die Tasten wirken wie die Fernbedienung.",
+        (Lang::Tr, TvIntro) => "Görüntü, televizyonda şu an ne olduğunu gösterir. Tuşlar kumanda gibi çalışır.",
+        (Lang::En, TvIntro) => "The picture shows what the TV is showing right now. The buttons work like the remote.",
+
+        (Lang::De, TvPicture) => "Live-Bild des Fernsehers",
+        (Lang::Tr, TvPicture) => "Televizyonun canlı görüntüsü",
+        (Lang::En, TvPicture) => "Live picture of the TV",
+
+        (Lang::De, TvPaused) => "Live-Bild pausiert – zum Fortsetzen tippen",
+        (Lang::Tr, TvPaused) => "Canlı görüntü duraklatıldı – devam etmek için dokunun",
+        (Lang::En, TvPaused) => "Live picture paused – tap to continue",
+
+        (Lang::De, TvOffline) => "Der Fernseher antwortet gerade nicht. Es wird weiter versucht.",
+        (Lang::Tr, TvOffline) => "Televizyon şu an yanıt vermiyor. Tekrar deneniyor.",
+        (Lang::En, TvOffline) => "The TV is not answering right now. Still trying.",
+
+        (Lang::De, TvVolume) => "Lautstärke",
+        (Lang::Tr, TvVolume) => "Ses",
+        (Lang::En, TvVolume) => "Volume",
+
+        (Lang::De, TvChannel) => "Sender",
+        (Lang::Tr, TvChannel) => "Kanal",
+        (Lang::En, TvChannel) => "Channel",
+
+        (Lang::De, TvKeys) => "Tastatur: Pfeiltasten, Enter = OK, Esc = Zurück, Bild ↑/↓ = Sender, + und − = Lautstärke, M = Ton aus/an, 0–9 = Sendernummer.",
+        (Lang::Tr, TvKeys) => "Klavye: ok tuşları, Enter = Tamam, Esc = Geri, Page ↑/↓ = kanal, + ve − = ses, M = ses kapat/aç, 0–9 = kanal numarası.",
+        (Lang::En, TvKeys) => "Keyboard: arrow keys, Enter = OK, Esc = back, Page ↑/↓ = channel, + and − = volume, M = mute, 0–9 = channel number.",
     }
 }
 
