@@ -5,9 +5,9 @@
 use dede_tv_admin::app::{
     same_origin, App, Config, Request, Response, LIVE_UPLOAD_MAX, MAX_FORM_BYTES,
 };
-use dede_tv_admin::{channels, html, media, tv};
+use dede_tv_admin::{backup, channels, html, media, tv};
 use std::env;
-use std::io::Read;
+use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
@@ -58,11 +58,25 @@ fn upload(app: &Mutex<App>, mut request: tiny_http::Request, envelope: Request, 
         (csrf, app.upload_target(number), lang, app.media_kept())
     };
     let back = format!("/channels/{number}");
+    // The page's script uploads one film per request and sends them to the
+    // TV once at the end; it gets a status and a short reason, no page.
+    let deferred = envelope.query == "defer=1";
+    let failed = |code: &str| {
+        if deferred {
+            Response {
+                status: 422,
+                headers: vec![("Content-Type", "text/plain".into())],
+                body: code.as_bytes().to_vec(),
+            }
+        } else {
+            redirect(format!("{back}?n={code}"))
+        }
+    };
     let (Some(csrf), true) = (csrf, same_origin(&envelope)) else {
         return respond(request, Response::forbidden(html::rejected(lang)));
     };
     let Some(dir) = dir else {
-        return respond(request, redirect(format!("{back}?n=failed")));
+        return respond(request, failed("failed"));
     };
     if !kept
         && request
@@ -72,7 +86,7 @@ fn upload(app: &Mutex<App>, mut request: tiny_http::Request, envelope: Request, 
         // Read the body first: closing a connection with unread data resets it,
         // and the browser would show an error instead of the hint.
         let _ = std::io::copy(request.as_reader(), &mut std::io::sink());
-        return respond(request, redirect(format!("{back}?n=needs-install")));
+        return respond(request, failed("needs-install"));
     }
     let Some(boundary) = header(&request, "Content-Type").and_then(|t| media::boundary(&t)) else {
         return respond(request, Response::forbidden(html::rejected(lang)));
@@ -85,6 +99,9 @@ fn upload(app: &Mutex<App>, mut request: tiny_http::Request, envelope: Request, 
                 stored.len(),
                 envelope.remote
             );
+            if deferred {
+                return respond(request, Response::empty(204));
+            }
             return respond(request, app.lock().unwrap().send_films(number));
         }
         Err(media::UploadError::Forbidden) => {
@@ -97,7 +114,117 @@ fn upload(app: &Mutex<App>, mut request: tiny_http::Request, envelope: Request, 
             "failed"
         }
     };
-    respond(request, redirect(format!("{back}?n={code}")));
+    respond(request, failed(code));
+}
+
+/// Today's date (UTC) as YYYY-MM-DD, for the backup's file name.
+fn today() -> String {
+    let days = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() / 86_400) as i64;
+    // Howard Hinnant's civil_from_days.
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + i64::from(month <= 2);
+    format!("{year:04}-{month:02}-{day:02}")
+}
+
+/// The backup as a download, written by its own thread while it is sent.
+fn backup_download(app: &Mutex<App>, request: tiny_http::Request, envelope: &Request) {
+    let plan = {
+        let app = app.lock().unwrap();
+        match app.session_csrf(envelope.cookie.as_deref()) {
+            None => Err(()),
+            Some(_) => Ok(app.backup_plan(envelope.query == "films=1")),
+        }
+    };
+    let (manifest, films) = match plan {
+        Err(()) => return respond(request, redirect("/login".into())),
+        Ok(None) => return respond(request, redirect("/system?n=save-failed".into())),
+        Ok(Some(plan)) => plan,
+    };
+    let length = backup::size(&manifest, &films);
+    let Ok((reader, mut writer)) = std::os::unix::net::UnixStream::pair() else {
+        return respond(request, redirect("/system?n=save-failed".into()));
+    };
+    let count = films.len();
+    std::thread::spawn(move || {
+        let mut out = std::io::BufWriter::with_capacity(256 * 1024, &mut writer);
+        if let Err(e) = backup::write(&mut out, &manifest, &films).and_then(|_| out.flush()) {
+            eprintln!("dede-tv-admin: backup download stopped: {e}");
+        }
+    });
+    eprintln!(
+        "dede-tv-admin: backup ({count} films) for {}",
+        envelope.remote
+    );
+    let headers = [
+        ("Content-Type", "application/x-tar".to_string()),
+        (
+            "Content-Disposition",
+            format!(r#"attachment; filename="dede-tv-backup-{}.tar""#, today()),
+        ),
+    ];
+    let mut response =
+        tiny_http::Response::new(200.into(), Vec::new(), reader, Some(length as usize), None);
+    for (name, value) in headers
+        .into_iter()
+        .chain(Response::empty(200).with_security_headers().headers)
+    {
+        if let Ok(h) = tiny_http::Header::from_bytes(name.as_bytes(), value.as_bytes()) {
+            response.add_header(h);
+        }
+    }
+    let _ = request.respond(response);
+}
+
+/// A backup to restore: unpacked into a staging folder while it arrives,
+/// then the owner sees what would change.
+fn restore_upload(app: &Mutex<App>, mut request: tiny_http::Request, envelope: Request) {
+    let (csrf, lang, kept, stage) = {
+        let app = app.lock().unwrap();
+        let csrf = app.session_csrf(envelope.cookie.as_deref());
+        let stage = csrf.as_ref().and_then(|_| app.new_stage());
+        (csrf, app.lang_now(), app.media_kept(), stage)
+    };
+    let (Some(csrf), true) = (csrf, same_origin(&envelope)) else {
+        return respond(request, Response::forbidden(html::rejected(lang)));
+    };
+    let Some((token, stage)) = stage else {
+        return respond(request, redirect("/system?n=save-failed".into()));
+    };
+    let fail = |request: tiny_http::Request, code: &str| {
+        let _ = std::fs::remove_dir_all(&stage);
+        respond(request, redirect(format!("/system?n={code}")));
+    };
+    if !kept
+        && request
+            .body_length()
+            .is_none_or(|n| n as u64 > LIVE_UPLOAD_MAX)
+    {
+        let _ = std::io::copy(request.as_reader(), &mut std::io::sink());
+        return fail(request, "restore-needs-install");
+    }
+    let Some(boundary) = header(&request, "Content-Type").and_then(|t| media::boundary(&t)) else {
+        return fail(request, "restore-bad");
+    };
+    let mut restore = backup::Restore::new(stage.clone());
+    let result = backup::receive(request.as_reader(), &boundary, &csrf, &mut restore);
+    match (result, restore.finish()) {
+        (Ok(()), Some(_)) => respond(request, redirect(format!("/system/restore/{token}"))),
+        (Err(media::UploadError::Forbidden), _) => {
+            let _ = std::fs::remove_dir_all(&stage);
+            respond(request, Response::forbidden(html::rejected(lang)))
+        }
+        (Err(media::UploadError::Io), _) => fail(request, "failed"),
+        _ => fail(request, "restore-bad"),
+    }
 }
 
 /// The next frame of the TV picture; waits for dede-live without the lock.
@@ -139,6 +266,12 @@ fn serve(app: &Mutex<App>, mut request: tiny_http::Request) {
         remote,
         body: Vec::new(),
     };
+    if envelope.method == "GET" && envelope.path == "/system/backup" {
+        return backup_download(app, request, &envelope);
+    }
+    if envelope.method == "POST" && envelope.path == "/system/restore" {
+        return restore_upload(app, request, envelope);
+    }
     if envelope.method == "GET" && envelope.path == "/tv/frame.jpg" {
         return live_frame(app, request, &envelope);
     }

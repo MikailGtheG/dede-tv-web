@@ -36,7 +36,7 @@ pub const ACTIONS: &[&str] = &[
     "digit-0",
 ];
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct State {
     pub device: Option<String>,
     /// Action -> Linux key code.

@@ -169,12 +169,22 @@ pub fn channels(
     lang: Lang,
     csrf: &str,
     list: &[crate::channels::Channel],
+    films: &[usize],
     message: Option<Notice>,
 ) -> String {
     let mut rows = String::new();
-    for c in list {
+    for (i, c) in list.iter().enumerate() {
+        let count = films
+            .get(i)
+            .map(|n| {
+                format!(
+                    r#"<span class="size">{n} {}</span>"#,
+                    escape(t(lang, Text::FilmCount))
+                )
+            })
+            .unwrap_or_default();
         rows.push_str(&format!(
-            r#"<a class="row" href="/channels/{n}"><span class="num">{n:02}</span><span>{name}</span></a>"#,
+            r#"<a class="row" href="/channels/{n}"><span class="num">{n:02}</span><span>{name}</span>{count}</a>"#,
             n = c.number,
             name = escape(&c.name)
         ));
@@ -231,64 +241,131 @@ pub fn new_channel(
     page(lang, Text::NewChannel, &logout_form(lang, csrf), &body)
 }
 
+fn gigabytes(bytes: u64) -> String {
+    if bytes < 1_000_000_000 {
+        format!("{} MB", bytes.div_ceil(1_000_000))
+    } else {
+        format!("{:.1} GB", bytes as f64 / 1e9)
+    }
+}
+
 pub fn channel(
     lang: Lang,
     csrf: &str,
     channel: &crate::channels::Channel,
     films: &[crate::media::Film],
+    space: Option<(u64, u64)>,
     message: Option<Notice>,
 ) -> String {
     let base = format!("/channels/{}", channel.number);
+    let mover = |film: &str, to: &str, label: Text, arrow: &str, disabled: bool| {
+        format!(
+            r#"<form method="post" action="{base}/films/move">{}{}{}<button class="round" type="submit" aria-label="{l}" title="{l}"{}>{arrow}</button></form>"#,
+            hidden("csrf", csrf),
+            hidden("film", film),
+            hidden("to", to),
+            if disabled { " disabled" } else { "" },
+            base = escape(&base),
+            l = escape(t(lang, label)),
+        )
+    };
     let mut rows = String::new();
-    for film in films {
-        rows.push_str(&format!(
-            r#"<div class="row film"><span>{name}</span><span class="size">{mb} MB</span>{delete}</div>"#,
+    for (i, film) in films.iter().enumerate() {
+        let _ = write!(
+            rows,
+            r#"<div class="row film"><span class="num">{pos}</span><span class="title">{name}<span class="size">{mb} MB</span></span><span class="actions">{up}{down}{delete}</span></div>"#,
+            pos = i + 1,
             name = escape(&film.name),
             mb = film.bytes.div_ceil(1024 * 1024),
-            delete = post_button(&format!("{base}/films/delete"), csrf, &[("film", &film.name)], t(lang, Text::Delete), "link"),
-        ));
+            up = mover(&film.name, "up", Text::MoveUp, "↑", i == 0),
+            down = mover(
+                &film.name,
+                "down",
+                Text::MoveDown,
+                "↓",
+                i + 1 == films.len()
+            ),
+            delete = post_button(
+                &format!("{base}/films/delete"),
+                csrf,
+                &[("film", &film.name)],
+                t(lang, Text::Delete),
+                "link"
+            ),
+        );
     }
     if rows.is_empty() {
-        rows = format!("<p>{}</p>", escape(t(lang, Text::NoFilms)));
+        rows = format!(r#"<p class="empty">{}</p>"#, escape(t(lang, Text::NoFilms)));
     }
+    let free = space
+        .map(|(free, total)| {
+            format!(
+                r#"<p class="hint">{} <b>{}</b> {} {}</p>"#,
+                escape(t(lang, Text::FreeSpace)),
+                gigabytes(free),
+                escape(t(lang, Text::Of)),
+                gigabytes(total)
+            )
+        })
+        .unwrap_or_default();
     let body = format!(
         r#"<p><a href="/channels">← {back}</a></p>
 <h1><span class="num">{n:02}</span> {name}</h1>
 {notice}
 <h2>{films_title}</h2>
-<div class="rows">{rows}</div>
+<div class="rows films">{rows}</div>
 <h2>{upload_title}</h2>
-<form method="post" action="{base}/upload" enctype="multipart/form-data">
+<form id="upload" method="post" action="{base}/upload" enctype="multipart/form-data" data-done="{all_done}" data-waiting="{waiting}" data-ok="{one_done}" data-skipped="{skipped}" data-exists="{exists}" data-bad-name="{bad_name}" data-failed="{failed}" data-needs-install="{needs_install}">
 {token}
-<input type="file" name="film" accept="video/*,.mkv,.ts" multiple required>
+<label class="drop"><span class="drop-title">{drop_title}</span><span class="drop-or">{drop_or}</span>
+<input type="file" name="film" accept="video/*,.mkv,.ts,.m4v,.webm,.avi,.mov" multiple required></label>
+<label class="link folder" hidden>{folder}<input type="file" webkitdirectory multiple></label>
+<ol class="queue" hidden></ol>
 <p class="hint">{upload_hint}</p>
+{free}
 <button type="submit">{upload}</button>
 </form>
 <h2>{send_title}</h2>
 <p>{send_hint}</p>
-{send}
+<form id="send" method="post" action="/apply">{token}{send_back}<button type="submit">{send_title}</button></form>
+<h2>{edit_title}</h2>
+<form method="post" action="{base}/edit">{token}
+<label for="name">{name_label}</label><input id="name" name="name" value="{name}" maxlength="92" required>
+<label for="number">{number_label}</label><input id="number" name="number" value="{n}" inputmode="numeric" pattern="[0-9]{{1,4}}" required>
+<button type="submit">{save}</button>
+</form>
 <h2>{delete_title}</h2>
 <p>{delete_hint}</p>
-{delete}"#,
-        back = escape(t(lang, Text::Back)),
+{delete}
+<script src="/channels.js" defer></script>"#,
+        back = escape(t(lang, Text::ChannelsTitle)),
         n = channel.number,
         name = escape(&channel.name),
         notice = notice(lang, message),
-        films_title = escape(t(lang, Text::Films)),
+        films_title = escape(t(lang, Text::FilmsInOrder)),
         upload_title = escape(t(lang, Text::UploadFilms)),
         base = escape(&base),
         token = hidden("csrf", csrf),
+        all_done = escape(t(lang, Text::UploadAllDone)),
+        waiting = escape(t(lang, Text::UploadWaiting)),
+        one_done = escape(t(lang, Text::UploadDoneOne)),
+        skipped = escape(t(lang, Text::UploadSkipped)),
+        exists = escape(t(lang, Text::UploadExists)),
+        bad_name = escape(t(lang, Text::UploadBadName)),
+        failed = escape(t(lang, Text::UploadFailed)),
+        needs_install = escape(t(lang, Text::UploadNeedsInstall)),
+        drop_title = escape(t(lang, Text::DropTitle)),
+        drop_or = escape(t(lang, Text::DropOr)),
+        folder = escape(t(lang, Text::PickFolder)),
         upload_hint = escape(t(lang, Text::UploadHint)),
         upload = escape(t(lang, Text::Upload)),
         send_title = escape(t(lang, Text::SendToTv)),
         send_hint = escape(t(lang, Text::SendToTvHint)),
-        send = post_button(
-            "/apply",
-            csrf,
-            &[("back", &base)],
-            t(lang, Text::SendToTv),
-            ""
-        ),
+        send_back = hidden("back", &base),
+        edit_title = escape(t(lang, Text::EditChannel)),
+        name_label = escape(t(lang, Text::ChannelName)),
+        number_label = escape(t(lang, Text::ChannelNumber)),
+        save = escape(t(lang, Text::Save)),
         delete_title = escape(t(lang, Text::DeleteChannel)),
         delete_hint = escape(t(lang, Text::DeleteChannelHint)),
         delete = post_button(
@@ -672,7 +749,7 @@ pub fn wireguard_peer(lang: Lang, csrf: &str, id: &str, config: &str) -> String 
     page(lang, Text::WgPeerTitle, &logout_form(lang, csrf), &body)
 }
 
-pub fn system(lang: Lang, csrf: &str, message: Option<Notice>) -> String {
+pub fn system(lang: Lang, csrf: &str, film_bytes: u64, message: Option<Notice>) -> String {
     let body = format!(
         r#"<p><a href="/">← {back}</a></p>
 <h1>{title}</h1>
@@ -683,6 +760,18 @@ pub fn system(lang: Lang, csrf: &str, message: Option<Notice>) -> String {
 <h2>{restart}</h2>
 <p>{restart_hint}</p>
 {restart_button}
+<h2>{backup_title}</h2>
+<p>{backup_hint}</p>
+<form method="get" action="/system/backup">
+<label class="choice"><input type="checkbox" name="films" value="1"> {with_films} ({film_size})</label>
+<button type="submit">{backup_download}</button>
+</form>
+<h2>{restore_title}</h2>
+<p>{restore_hint}</p>
+<form method="post" action="/system/restore" enctype="multipart/form-data">{token}
+<input type="file" name="backup" accept=".tar,application/x-tar" required>
+<button type="submit">{restore_upload}</button>
+</form>
 <h2>{install}</h2>
 <p><a class="row" href="/install">{install}</a></p>
 <h2>{reboot}</h2>
@@ -705,11 +794,109 @@ pub fn system(lang: Lang, csrf: &str, message: Option<Notice>) -> String {
             ""
         ),
         reboot = escape(t(lang, Text::Reboot)),
+        backup_title = escape(t(lang, Text::BackupTitle)),
+        backup_hint = escape(t(lang, Text::BackupHint)),
+        with_films = escape(t(lang, Text::BackupWithFilms)),
+        film_size = gigabytes(film_bytes),
+        backup_download = escape(t(lang, Text::BackupDownload)),
+        restore_title = escape(t(lang, Text::RestoreTitle)),
+        restore_hint = escape(t(lang, Text::RestoreHint)),
+        token = hidden("csrf", csrf),
+        restore_upload = escape(t(lang, Text::RestoreUpload)),
         install = escape(t(lang, Text::InstTitle)),
         reboot_hint = escape(t(lang, Text::RebootHint)),
         reboot_button = post_button("/system/reboot", csrf, &[], t(lang, Text::Reboot), "danger"),
     );
     page(lang, Text::SystemTitle, &logout_form(lang, csrf), &body)
+}
+
+/// What a staged backup would change, with confirm and cancel.
+pub fn restore_preview(
+    lang: Lang,
+    csrf: &str,
+    token: &str,
+    settings: &crate::backup::Settings,
+    films: (usize, u64),
+) -> String {
+    let none = || format!("<em>{}</em>", escape(t(lang, Text::RestoreNone)));
+    let language = settings
+        .language
+        .as_deref()
+        .and_then(Lang::parse)
+        .map_or_else(none, |l| escape(l.native_name()));
+    let channels = if settings.channels.is_empty() {
+        none()
+    } else {
+        settings
+            .channels
+            .iter()
+            .map(|c| format!("{:02} {}", c.number, escape(&c.name)))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    let iptv = settings.iptv.as_ref().map_or_else(none, |(m3u, _)| {
+        let host = m3u
+            .split("://")
+            .nth(1)
+            .unwrap_or("")
+            .split(['/', '?', '#'])
+            .next()
+            .unwrap_or("");
+        escape(host.rsplit('@').next().unwrap_or(""))
+    });
+    let (keys, volume) = settings.remote.as_ref().map_or_else(
+        || (none(), none()),
+        |r| (r.keys.len().to_string(), format!("{} / {}", r.start, r.max)),
+    );
+    let router = settings.ipv6.as_ref().map_or_else(none, |(router, name)| {
+        let label = if router == "fritzbox" {
+            "FRITZ!Box"
+        } else {
+            "Vodafone Station"
+        };
+        if name.is_empty() {
+            label.to_string()
+        } else {
+            format!("{label} ({})", escape(name))
+        }
+    });
+    let mut rows = String::new();
+    for (label, value) in [
+        (Text::RestoreLanguage, language),
+        (Text::RestoreChannels, channels),
+        (Text::Films, format!("{} ({})", films.0, gigabytes(films.1))),
+        (Text::RestoreIptv, iptv),
+        (Text::RestoreKeys, keys),
+        (Text::RestoreVolume, volume),
+        (Text::RestoreRouter, router),
+    ] {
+        let _ = write!(
+            rows,
+            r#"<div class="row film"><span>{}</span><span class="size">{value}</span></div>"#,
+            escape(t(lang, label))
+        );
+    }
+    let body = format!(
+        r#"<p><a href="/system">← {back}</a></p>
+<h1>{title}</h1>
+<div class="rows">{rows}</div>
+<p class="msg">{replaces}</p>
+{apply}
+<form method="post" action="/system/restore/{token}/cancel">{csrf}<button class="link wide" type="submit">{cancel}</button></form>"#,
+        back = escape(t(lang, Text::SystemTitle)),
+        title = escape(t(lang, Text::RestorePreview)),
+        replaces = escape(t(lang, Text::RestoreReplaces)),
+        apply = post_button(
+            &format!("/system/restore/{token}"),
+            csrf,
+            &[],
+            t(lang, Text::RestoreApply),
+            ""
+        ),
+        csrf = hidden("csrf", csrf),
+        cancel = escape(t(lang, Text::RestoreCancel)),
+    );
+    page(lang, Text::RestoreTitle, &logout_form(lang, csrf), &body)
 }
 
 /// The root helper's report; only known fields are shown.

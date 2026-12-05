@@ -135,6 +135,19 @@ pub fn learned_key(state: &Path, id: &str) -> Option<(String, String)> {
         .then_some((key, device))
 }
 
+/// Settings from a backup; the helper validates every part again.
+pub fn submit_restore(state: &Path, settings: &crate::backup::Settings) -> std::io::Result<String> {
+    let mut request = settings.to_json();
+    let map = request.as_object_mut().expect("object");
+    map.remove("format");
+    map.remove("version");
+    for channel in map["channels"].as_array_mut().expect("array") {
+        channel.as_object_mut().expect("object").remove("order");
+    }
+    map.insert("kind".into(), json!("restore"));
+    queue(state, request)
+}
+
 pub fn submit_install(state: &Path, disk: &str) -> std::io::Result<String> {
     queue(state, json!({ "kind": "install", "disk": disk }))
 }

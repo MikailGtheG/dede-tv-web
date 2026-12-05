@@ -283,6 +283,41 @@ pub enum Text {
     TvVolume,
     TvChannel,
     TvKeys,
+    OrderSaved,
+    FilmsInOrder,
+    MoveUp,
+    MoveDown,
+    DropTitle,
+    DropOr,
+    PickFolder,
+    FreeSpace,
+    Of,
+    UploadWaiting,
+    UploadDoneOne,
+    UploadSkipped,
+    UploadAllDone,
+    EditChannel,
+    FilmCount,
+    BackupTitle,
+    BackupHint,
+    BackupWithFilms,
+    BackupDownload,
+    RestoreTitle,
+    RestoreHint,
+    RestoreUpload,
+    RestoreBad,
+    RestorePreview,
+    RestoreReplaces,
+    RestoreApply,
+    RestoreCancel,
+    RestoreLanguage,
+    RestoreChannels,
+    RestoreIptv,
+    RestoreKeys,
+    RestoreVolume,
+    RestoreRouter,
+    RestoreNone,
+    RestoreNeedsInstall,
 }
 
 pub fn t(lang: Lang, text: Text) -> &'static str {
@@ -1208,6 +1243,146 @@ pub fn t(lang: Lang, text: Text) -> &'static str {
         (Lang::De, TvKeys) => "Tastatur: Pfeiltasten, Enter = OK, Esc = Zurück, Bild ↑/↓ = Sender, + und − = Lautstärke, M = Ton aus/an, 0–9 = Sendernummer.",
         (Lang::Tr, TvKeys) => "Klavye: ok tuşları, Enter = Tamam, Esc = Geri, Page ↑/↓ = kanal, + ve − = ses, M = ses kapat/aç, 0–9 = kanal numarası.",
         (Lang::En, TvKeys) => "Keyboard: arrow keys, Enter = OK, Esc = back, Page ↑/↓ = channel, + and − = volume, M = mute, 0–9 = channel number.",
+
+        (Lang::De, OrderSaved) => "Reihenfolge gespeichert. Mit „Auf den Fernseher bringen“ wird sie übernommen.",
+        (Lang::Tr, OrderSaved) => "Sıra kaydedildi. „Televizyona gönder“ ile uygulanır.",
+        (Lang::En, OrderSaved) => "Order saved. “Send to TV” applies it.",
+
+        (Lang::De, FilmsInOrder) => "Filme in Sendereihenfolge",
+        (Lang::Tr, FilmsInOrder) => "Yayın sırasına göre filmler",
+        (Lang::En, FilmsInOrder) => "Films in broadcast order",
+
+        (Lang::De, MoveUp) => "Nach oben",
+        (Lang::Tr, MoveUp) => "Yukarı",
+        (Lang::En, MoveUp) => "Move up",
+
+        (Lang::De, MoveDown) => "Nach unten",
+        (Lang::Tr, MoveDown) => "Aşağı",
+        (Lang::En, MoveDown) => "Move down",
+
+        (Lang::De, DropTitle) => "Filme hierher ziehen",
+        (Lang::Tr, DropTitle) => "Filmleri buraya sürükleyin",
+        (Lang::En, DropTitle) => "Drag films here",
+
+        (Lang::De, DropOr) => "oder tippen, um Filme auszuwählen",
+        (Lang::Tr, DropOr) => "veya film seçmek için dokunun",
+        (Lang::En, DropOr) => "or tap to choose films",
+
+        (Lang::De, PickFolder) => "Ganzen Ordner auswählen",
+        (Lang::Tr, PickFolder) => "Bütün klasörü seç",
+        (Lang::En, PickFolder) => "Choose a whole folder",
+
+        (Lang::De, FreeSpace) => "Frei für Filme:",
+        (Lang::Tr, FreeSpace) => "Filmler için boş alan:",
+        (Lang::En, FreeSpace) => "Free for films:",
+
+        (Lang::De, Of) => "von",
+        (Lang::Tr, Of) => "/",
+        (Lang::En, Of) => "of",
+
+        (Lang::De, UploadWaiting) => "wartet",
+        (Lang::Tr, UploadWaiting) => "bekliyor",
+        (Lang::En, UploadWaiting) => "waiting",
+
+        (Lang::De, UploadDoneOne) => "fertig",
+        (Lang::Tr, UploadDoneOne) => "tamam",
+        (Lang::En, UploadDoneOne) => "done",
+
+        (Lang::De, UploadSkipped) => "übersprungen – keine Videodatei",
+        (Lang::Tr, UploadSkipped) => "atlandı – video dosyası değil",
+        (Lang::En, UploadSkipped) => "skipped – not a video file",
+
+        (Lang::De, UploadAllDone) => "Alle Filme sind hochgeladen. Sie werden jetzt auf den Fernseher gebracht …",
+        (Lang::Tr, UploadAllDone) => "Tüm filmler yüklendi. Şimdi televizyona gönderiliyor …",
+        (Lang::En, UploadAllDone) => "All films are uploaded. They are now being sent to the TV …",
+
+        (Lang::De, EditChannel) => "Sender bearbeiten",
+        (Lang::Tr, EditChannel) => "Kanalı düzenle",
+        (Lang::En, EditChannel) => "Edit channel",
+
+        (Lang::De, FilmCount) => "Filme",
+        (Lang::Tr, FilmCount) => "film",
+        (Lang::En, FilmCount) => "films",
+
+        (Lang::De, BackupTitle) => "Sicherung",
+        (Lang::Tr, BackupTitle) => "Yedek",
+        (Lang::En, BackupTitle) => "Backup",
+
+        (Lang::De, BackupHint) => "Enthält Sprache, eigene Sender, die Adresse der Senderliste (IPTV), Tasten und Lautstärke sowie die Router-Einstellung. Nicht enthalten: Passwort und Zugänge für unterwegs. Die Datei enthält die IPTV-Adresse Ihres Anbieters – bitte privat aufbewahren.",
+        (Lang::Tr, BackupHint) => "Dil, kendi kanallar, kanal listesi adresi (IPTV), tuşlar ve ses ile router ayarını içerir. Şifre ve dışarıdan erişimler dahil değildir. Dosya IPTV adresinizi içerir – lütfen gizli saklayın.",
+        (Lang::En, BackupHint) => "Contains language, own channels, the channel list address (IPTV), keys and volume and the router setting. Not included: password and access from outside. The file holds your IPTV address – keep it private.",
+
+        (Lang::De, BackupWithFilms) => "Mit Filmen",
+        (Lang::Tr, BackupWithFilms) => "Filmlerle birlikte",
+        (Lang::En, BackupWithFilms) => "With films",
+
+        (Lang::De, BackupDownload) => "Sicherung herunterladen",
+        (Lang::Tr, BackupDownload) => "Yedeği indir",
+        (Lang::En, BackupDownload) => "Download backup",
+
+        (Lang::De, RestoreTitle) => "Sicherung einspielen",
+        (Lang::Tr, RestoreTitle) => "Yedeği geri yükle",
+        (Lang::En, RestoreTitle) => "Restore a backup",
+
+        (Lang::De, RestoreHint) => "Eine Sicherungsdatei (.tar) von Dede TV wählen. Vor dem Übernehmen sehen Sie, was sich ändert.",
+        (Lang::Tr, RestoreHint) => "Dede TV yedek dosyasını (.tar) seçin. Uygulamadan önce neyin değişeceğini görürsünüz.",
+        (Lang::En, RestoreHint) => "Choose a Dede TV backup file (.tar). Before anything changes you see what will change.",
+
+        (Lang::De, RestoreUpload) => "Sicherung prüfen",
+        (Lang::Tr, RestoreUpload) => "Yedeği kontrol et",
+        (Lang::En, RestoreUpload) => "Check backup",
+
+        (Lang::De, RestoreBad) => "Das ist keine gültige Sicherung von Dede TV.",
+        (Lang::Tr, RestoreBad) => "Bu geçerli bir Dede TV yedeği değil.",
+        (Lang::En, RestoreBad) => "This is not a valid Dede TV backup.",
+
+        (Lang::De, RestorePreview) => "Das wird übernommen",
+        (Lang::Tr, RestorePreview) => "Bunlar uygulanacak",
+        (Lang::En, RestorePreview) => "This will be restored",
+
+        (Lang::De, RestoreReplaces) => "Die jetzigen Einstellungen werden ersetzt. Vorhandene Filme bleiben erhalten; Filme aus der Sicherung kommen dazu.",
+        (Lang::Tr, RestoreReplaces) => "Mevcut ayarlar değiştirilecek. Mevcut filmler kalır; yedekteki filmler eklenir.",
+        (Lang::En, RestoreReplaces) => "The current settings are replaced. Existing films stay; films from the backup are added.",
+
+        (Lang::De, RestoreApply) => "Jetzt übernehmen",
+        (Lang::Tr, RestoreApply) => "Şimdi uygula",
+        (Lang::En, RestoreApply) => "Restore now",
+
+        (Lang::De, RestoreCancel) => "Abbrechen",
+        (Lang::Tr, RestoreCancel) => "İptal",
+        (Lang::En, RestoreCancel) => "Cancel",
+
+        (Lang::De, RestoreLanguage) => "Sprache",
+        (Lang::Tr, RestoreLanguage) => "Dil",
+        (Lang::En, RestoreLanguage) => "Language",
+
+        (Lang::De, RestoreChannels) => "Eigene Sender",
+        (Lang::Tr, RestoreChannels) => "Kendi kanallar",
+        (Lang::En, RestoreChannels) => "Own channels",
+
+        (Lang::De, RestoreIptv) => "Senderliste (IPTV)",
+        (Lang::Tr, RestoreIptv) => "Kanal listesi (IPTV)",
+        (Lang::En, RestoreIptv) => "Channel list (IPTV)",
+
+        (Lang::De, RestoreKeys) => "Tasten der Fernbedienung",
+        (Lang::Tr, RestoreKeys) => "Kumanda tuşları",
+        (Lang::En, RestoreKeys) => "Remote keys",
+
+        (Lang::De, RestoreVolume) => "Lautstärke (Start / höchste)",
+        (Lang::Tr, RestoreVolume) => "Ses (başlangıç / en yüksek)",
+        (Lang::En, RestoreVolume) => "Volume (start / maximum)",
+
+        (Lang::De, RestoreRouter) => "Router",
+        (Lang::Tr, RestoreRouter) => "Router",
+        (Lang::En, RestoreRouter) => "Router",
+
+        (Lang::De, RestoreNone) => "nicht in der Sicherung",
+        (Lang::Tr, RestoreNone) => "yedekte yok",
+        (Lang::En, RestoreNone) => "not in the backup",
+
+        (Lang::De, RestoreNeedsInstall) => "Mit Filmen geht das erst nach der Installation auf eine Festplatte. Bitte eine Sicherung ohne Filme verwenden.",
+        (Lang::Tr, RestoreNeedsInstall) => "Filmlerle birlikte ancak diske kurulumdan sonra olur. Lütfen filmsiz bir yedek kullanın.",
+        (Lang::En, RestoreNeedsInstall) => "With films this only works after installing to a disk. Please use a backup without films.",
     }
 }
 

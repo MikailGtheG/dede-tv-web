@@ -4,6 +4,7 @@ use crate::auth::{
     check_new_password, constant_time_eq, random_token, PasswordProblem, PasswordStore, Sessions,
     SetupCode, Throttle,
 };
+use crate::backup;
 use crate::channels::{self, Channel};
 use crate::controls;
 use crate::html::{self, Notice};
@@ -28,6 +29,7 @@ const FORM_COOKIE: &str = "dede_form";
 const STYLE: &str = include_str!("../static/style.css");
 const LOGO: &str = include_str!("../static/logo.svg");
 const TV_JS: &str = include_str!("../static/tv.js");
+const CHANNELS_JS: &str = include_str!("../static/channels.js");
 
 pub struct Config {
     pub state_dir: PathBuf,
@@ -197,6 +199,11 @@ impl App {
                 headers: vec![("Content-Type", "text/javascript; charset=utf-8".into())],
                 body: TV_JS.as_bytes().to_vec(),
             },
+            ("GET", "/channels.js") => Response {
+                status: 200,
+                headers: vec![("Content-Type", "text/javascript; charset=utf-8".into())],
+                body: CHANNELS_JS.as_bytes().to_vec(),
+            },
             ("GET", "/logo.svg") => Response {
                 status: 200,
                 headers: vec![("Content-Type", "image/svg+xml".into())],
@@ -296,6 +303,80 @@ impl App {
         media::channel_dir(&self.config.media_root, &channel.folder).ok()
     }
 
+    /// Everything a backup holds; with `films` also every film.
+    pub fn backup_plan(&self, films: bool) -> Option<(Vec<u8>, Vec<backup::Film>)> {
+        let list = self.channel_list().ok()?;
+        let mut settings = backup::Settings {
+            language: Some(self.lang().code().to_string()),
+            ..backup::Settings::default()
+        };
+        let mut items = Vec::new();
+        for channel in &list {
+            let dir = media::channel_dir(&self.config.media_root, &channel.folder);
+            let found = dir
+                .as_ref()
+                .ok()
+                .and_then(|d| media::list(d).ok())
+                .unwrap_or_default();
+            settings.order.insert(
+                channel.folder.clone(),
+                found.iter().map(|f| f.name.clone()).collect(),
+            );
+            if let (true, Ok(dir)) = (films, &dir) {
+                items.extend(found.into_iter().map(|f| backup::Film {
+                    folder: channel.folder.clone(),
+                    path: dir.join(&f.name),
+                    name: f.name,
+                    bytes: f.bytes,
+                }));
+            }
+        }
+        settings.channels = list;
+        let iptv = fs::read_to_string(&self.config.iptv_config).unwrap_or_default();
+        let value = |key: &str| {
+            iptv.lines()
+                .find_map(|l| l.trim().strip_prefix(key))
+                .map(str::to_string)
+        };
+        settings.iptv = value("M3U_URL=").map(|m3u| (m3u, value("EPG_URL=").unwrap_or_default()));
+        if self.config.remote_control_config.exists() {
+            settings.remote = Some(controls::read(&self.config.remote_control_config));
+        }
+        if self.config.ipv6_config.exists() {
+            let state = self.ipv6_state();
+            settings.ipv6 = Some((
+                state.router.key().to_string(),
+                state.name.unwrap_or_default(),
+            ));
+        }
+        // Only what a restore accepts goes into the file.
+        backup::Settings::from_json(&settings.to_json())?;
+        Some((serde_json::to_vec_pretty(&settings.to_json()).ok()?, items))
+    }
+
+    /// Where a restore upload is staged; older stages are removed.
+    pub fn new_stage(&self) -> Option<(String, PathBuf)> {
+        backup::remove_stages(&self.config.media_root);
+        let token = random_token();
+        let dir = self
+            .config
+            .media_root
+            .join(format!("{}{token}", backup::STAGE_PREFIX));
+        fs::create_dir(&dir).ok()?;
+        Some((token, dir))
+    }
+
+    fn film_bytes(&self) -> u64 {
+        self.backup_plan(true)
+            .map(|(_, films)| films.iter().map(|f| f.bytes).sum())
+            .unwrap_or(0)
+    }
+
+    /// Free and total bytes for films.
+    fn space(&self) -> Option<(u64, u64)> {
+        media::space(&self.config.media_root)
+    }
+
     pub fn live_socket(&self) -> PathBuf {
         self.config.live_socket.clone()
     }
@@ -319,10 +400,26 @@ impl App {
         let parts: Vec<&str> = request.path.trim_matches('/').split('/').collect();
         match parts.as_slice() {
             ["channels"] => match self.channel_list() {
-                Ok(list) => Response::html(200, html::channels(lang, csrf, &list, notice)),
+                Ok(list) => {
+                    let films: Vec<usize> = list
+                        .iter()
+                        .map(|c| {
+                            media::channel_dir(&self.config.media_root, &c.folder)
+                                .and_then(|d| media::list(&d))
+                                .map_or(0, |f| f.len())
+                        })
+                        .collect();
+                    Response::html(200, html::channels(lang, csrf, &list, &films, notice))
+                }
                 Err(()) => Response::html(
                     500,
-                    html::channels(lang, csrf, &[], Some(Notice::Error(Text::ConfigUnreadable))),
+                    html::channels(
+                        lang,
+                        csrf,
+                        &[],
+                        &[],
+                        Some(Notice::Error(Text::ConfigUnreadable)),
+                    ),
                 ),
             },
             ["channels", "new"] => {
@@ -337,7 +434,10 @@ impl App {
                 let notice = notice.or_else(|| {
                     (!self.media_kept()).then_some(Notice::Error(Text::UploadNeedsInstall))
                 });
-                Response::html(200, html::channel(lang, csrf, &channel, &films, notice))
+                Response::html(
+                    200,
+                    html::channel(lang, csrf, &channel, &films, self.space(), notice),
+                )
             }
             ["tv"] => Response::html(200, html::tv(lang, csrf, notice)),
             ["language"] => Response::html(200, html::language(lang, csrf)),
@@ -349,7 +449,25 @@ impl App {
                 let host = apply::iptv_host(&self.config.iptv_config);
                 Response::html(200, html::iptv(lang, csrf, host.as_deref(), None))
             }
-            ["system"] => Response::html(200, html::system(lang, csrf, notice)),
+            ["system"] => Response::html(200, html::system(lang, csrf, self.film_bytes(), notice)),
+            ["system", "restore", token] => {
+                let Some(stage) = backup::stage_dir(&self.config.media_root, token) else {
+                    return Response::redirect("/system");
+                };
+                match backup::read_stage(&stage) {
+                    Some(settings) => Response::html(
+                        200,
+                        html::restore_preview(
+                            lang,
+                            csrf,
+                            token,
+                            &settings,
+                            backup::staged_films(&stage),
+                        ),
+                    ),
+                    None => Response::redirect("/system?n=restore-bad"),
+                }
+            }
             ["install"] => {
                 let started = query_value(&request.query, "n").as_deref() == Some("started");
                 Response::html(200, self.install_page(lang, csrf, started, notice))
@@ -708,6 +826,33 @@ impl App {
                 }
             };
         }
+        if let ["system", "restore", token, rest @ ..] = parts.as_slice() {
+            let Some(stage) = backup::stage_dir(&self.config.media_root, token) else {
+                return Response::redirect("/system");
+            };
+            let settings = backup::read_stage(&stage);
+            let cancel = rest == ["cancel"];
+            let Some(settings) = settings.filter(|_| !cancel && rest.is_empty()) else {
+                let _ = fs::remove_dir_all(&stage);
+                return Response::redirect(if cancel {
+                    "/system"
+                } else {
+                    "/system?n=restore-bad"
+                });
+            };
+            let placed = backup::place_films(&stage, &self.config.media_root, &settings);
+            let _ = fs::remove_dir_all(&stage);
+            if let Err(e) = placed {
+                eprintln!("dede-tv-admin: restoring films failed: {e}");
+                return Response::redirect("/system?n=save-failed");
+            }
+            return self.queued(
+                apply::submit_restore(&self.config.state_dir, &settings),
+                "/system",
+                request,
+                "restore",
+            );
+        }
         if let ["system", action] = parts.as_slice() {
             let kind = match *action {
                 "diagnostics" => "diagnostics",
@@ -802,7 +947,13 @@ impl App {
         let Ok(mut list) = self.channel_list() else {
             return Response::html(
                 500,
-                html::channels(lang, csrf, &[], Some(Notice::Error(Text::ConfigUnreadable))),
+                html::channels(
+                    lang,
+                    csrf,
+                    &[],
+                    &[],
+                    Some(Notice::Error(Text::ConfigUnreadable)),
+                ),
             );
         };
         match parts.as_slice() {
@@ -864,6 +1015,63 @@ impl App {
                     request.remote
                 );
                 self.submit(&list, "/channels", false)
+            }
+            ["channels", n, "edit"] => {
+                let Some((channel, films)) = self.channel_with_films(n) else {
+                    return Response::html(404, html::rejected(lang));
+                };
+                let name = field(form, "name").trim().to_string();
+                let problem = |text| {
+                    let mut shown = channel.clone();
+                    shown.name = name.clone();
+                    Response::html(
+                        200,
+                        html::channel(
+                            lang,
+                            csrf,
+                            &shown,
+                            &films,
+                            self.space(),
+                            Some(Notice::Error(text)),
+                        ),
+                    )
+                };
+                let number = match channels::check_edit(
+                    &list,
+                    channel.number,
+                    &name,
+                    channels::parse_number(field(form, "number")),
+                ) {
+                    Ok(n) => n,
+                    Err(channels::Problem::Name) => return problem(Text::NameInvalid),
+                    Err(channels::Problem::NumberTaken) => return problem(Text::NumberTaken),
+                    Err(_) => return problem(Text::NumberInvalid),
+                };
+                for c in list.iter_mut().filter(|c| c.number == channel.number) {
+                    c.name = name.clone();
+                    c.number = number;
+                }
+                eprintln!(
+                    "dede-tv-admin: channel {} renamed or renumbered from {}",
+                    channel.number, request.remote
+                );
+                self.submit(&list, &format!("/channels/{number}"), false)
+            }
+            ["channels", n, "films", "move"] => {
+                let Some((channel, _)) = self.channel_with_films(n) else {
+                    return Response::html(404, html::rejected(lang));
+                };
+                let up = field(form, "to") == "up";
+                let back = format!("/channels/{}", channel.number);
+                match media::channel_dir(&self.config.media_root, &channel.folder)
+                    .and_then(|dir| media::move_film(&dir, field(form, "film"), up))
+                {
+                    Ok(()) => Response::redirect(&format!("{back}?n=order-saved")),
+                    Err(e) => {
+                        eprintln!("dede-tv-admin: cannot change the film order: {e}");
+                        Response::redirect(&format!("{back}?n=failed"))
+                    }
+                }
             }
             ["channels", n, "films", "delete"] => {
                 let Some((channel, _)) = self.channel_with_films(n) else {
@@ -983,6 +1191,9 @@ fn notice_from_query(query: &str) -> Option<Notice> {
         "needs-install" => Some(Notice::Error(Text::UploadNeedsInstall)),
         "save-failed" => Some(Notice::Error(Text::SavingFailed)),
         "tv-offline" => Some(Notice::Error(Text::TvOffline)),
+        "order-saved" => Some(Notice::Ok(Text::OrderSaved)),
+        "restore-bad" => Some(Notice::Error(Text::RestoreBad)),
+        "restore-needs-install" => Some(Notice::Error(Text::RestoreNeedsInstall)),
         _ => None,
     }
 }
@@ -1543,7 +1754,7 @@ mod tests {
         .unwrap();
         assert!(f.app.media_kept());
         let page = text(&get(&mut f.app, "/channels/5", Some(&cookie)));
-        assert!(!page.contains("bis 60 MB"));
+        assert!(!page.contains(r#"role="alert""#));
         let reply = post(
             &mut f.app,
             "/channels/5/films/delete",
@@ -2253,5 +2464,161 @@ mod tests {
             403
         );
         assert_eq!(f.app.live_socket(), f.dir.join("live.sock"));
+    }
+
+    #[test]
+    fn channel_edit_and_film_order() {
+        let mut f = fixture();
+        fs::write(
+            f.dir.join("virtual-channels.conf"),
+            "[Dede Film]\nnumber = 5\nfolder = film\n\n[Kinder]\nnumber = 8\nfolder = kinder\n",
+        )
+        .unwrap();
+        fs::create_dir_all(f.dir.join("media/film")).unwrap();
+        for name in ["a.mp4", "b.mp4"] {
+            fs::write(f.dir.join("media/film").join(name), b"x").unwrap();
+        }
+        let (cookie, csrf) = signed_in(&mut f);
+        let list = text(&get(&mut f.app, "/channels", Some(&cookie)));
+        assert!(list.contains("2 Filme") && list.contains("0 Filme"));
+
+        let reply = post(
+            &mut f.app,
+            "/channels/5/films/move",
+            &cookie,
+            &format!("csrf={csrf}&film=b.mp4&to=up"),
+        );
+        assert_eq!(
+            header(&reply, "Location"),
+            Some("/channels/5?n=order-saved")
+        );
+        let page = text(&get(&mut f.app, "/channels/5?n=order-saved", Some(&cookie)));
+        assert!(page.find("b.mp4").unwrap() < page.find("a.mp4").unwrap());
+        assert!(page.contains("Reihenfolge gespeichert"));
+        assert_eq!(
+            fs::read_to_string(f.dir.join("media/film/.dede-order")).unwrap(),
+            "b.mp4\na.mp4\n"
+        );
+
+        let page = text(&post(
+            &mut f.app,
+            "/channels/5/edit",
+            &cookie,
+            &format!("csrf={csrf}&name=Kinder&number=5"),
+        ));
+        assert!(page.contains(r#"role="alert""#));
+        let page = text(&post(
+            &mut f.app,
+            "/channels/5/edit",
+            &cookie,
+            &format!("csrf={csrf}&name=Filme&number=8"),
+        ));
+        assert!(page.contains(r#"role="alert""#));
+        let reply = post(
+            &mut f.app,
+            "/channels/5/edit",
+            &cookie,
+            &format!("csrf={csrf}&name=Filme&number=6"),
+        );
+        assert!(header(&reply, "Location")
+            .unwrap()
+            .ends_with("?back=/channels/6"));
+        let request = pending_request(&f);
+        assert_eq!(request["channels"][0]["name"], "Filme");
+        assert_eq!(request["channels"][0]["number"], 6);
+        assert_eq!(request["channels"][0]["folder"], "film");
+    }
+
+    #[test]
+    fn backup_and_restore_with_preview() {
+        use std::io::Write;
+        let mut f = fixture();
+        fs::write(
+            f.dir.join("virtual-channels.conf"),
+            "[Dede Film]\nnumber = 5\nfolder = film\n",
+        )
+        .unwrap();
+        fs::create_dir_all(f.dir.join("media/film")).unwrap();
+        fs::write(f.dir.join("media/film/a.mp4"), b"film").unwrap();
+        fs::write(
+            f.dir.join("iptv.conf"),
+            "M3U_URL=https://iptv.example/l.m3u?token=s\n",
+        )
+        .unwrap();
+        fs::write(
+            f.dir.join("remote-control.conf"),
+            "DEVICE=1d57:ad03\nKEY_115=volume-up\nVOLUME_START=30\nVOLUME_MAX=70\n",
+        )
+        .unwrap();
+        let (cookie, csrf) = signed_in(&mut f);
+        fs::write(f.dir.join("ui.conf"), "LANGUAGE=tr\n").unwrap();
+        assert!(
+            text(&get(&mut f.app, "/system", Some(&cookie))).contains(r#"action="/system/backup""#)
+        );
+
+        let (manifest, films) = f.app.backup_plan(true).unwrap();
+        assert_eq!(films.len(), 1);
+        let settings: serde_json::Value = serde_json::from_slice(&manifest).unwrap();
+        assert_eq!(settings["language"], "tr");
+        assert_eq!(settings["remote"]["keys"]["volume-up"], 115);
+        assert_eq!(settings["ipv6"], serde_json::Value::Null);
+        let mut tar = Vec::new();
+        backup::write(&mut tar, &manifest, &films).unwrap();
+        assert!(f.app.backup_plan(false).unwrap().1.is_empty());
+
+        // Restore into an emptied TV: nothing changes before the confirmation.
+        fs::remove_file(f.dir.join("media/film/a.mp4")).unwrap();
+        let (token, stage) = f.app.new_stage().unwrap();
+        let mut restore = backup::Restore::new(stage.clone());
+        restore.write_all(&tar).unwrap();
+        assert!(restore.finish().is_some());
+        let page = text(&get(
+            &mut f.app,
+            &format!("/system/restore/{token}"),
+            Some(&cookie),
+        ));
+        assert!(
+            page.contains("Türkçe")
+                && page.contains("05 Dede Film")
+                && page.contains("iptv.example")
+        );
+        assert!(!page.contains("token=s"));
+        assert!(!f.dir.join("media/film/a.mp4").exists());
+        let reply = post(
+            &mut f.app,
+            &format!("/system/restore/{token}"),
+            &cookie,
+            &format!("csrf={csrf}"),
+        );
+        assert!(header(&reply, "Location").unwrap().starts_with("/apply/"));
+        assert_eq!(fs::read(f.dir.join("media/film/a.mp4")).unwrap(), b"film");
+        assert!(!stage.exists());
+        let request = pending_request(&f);
+        assert_eq!(request["kind"], "restore");
+        assert_eq!(
+            request["channels"][0],
+            serde_json::json!({"name": "Dede Film", "number": 5, "folder": "film"})
+        );
+        assert_eq!(
+            request["iptv"]["m3u_url"],
+            "https://iptv.example/l.m3u?token=s"
+        );
+
+        // Cancel removes the stage; unknown tokens lead back.
+        let (token, stage) = f.app.new_stage().unwrap();
+        let reply = post(
+            &mut f.app,
+            &format!("/system/restore/{token}/cancel"),
+            &cookie,
+            &format!("csrf={csrf}"),
+        );
+        assert_eq!(header(&reply, "Location"), Some("/system"));
+        assert!(!stage.exists());
+        let reply = get(
+            &mut f.app,
+            &format!("/system/restore/{}", "0".repeat(64)),
+            Some(&cookie),
+        );
+        assert_eq!(header(&reply, "Location"), Some("/system"));
     }
 }
