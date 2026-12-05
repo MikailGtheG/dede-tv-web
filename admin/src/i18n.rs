@@ -329,6 +329,7 @@ pub enum Text {
     DevKeyHint,
     DevKeyDownload,
     DevKeyGone,
+    DevOnDone,
 }
 
 pub fn t(lang: Lang, text: Text) -> &'static str {
@@ -1438,6 +1439,10 @@ pub fn t(lang: Lang, text: Text) -> &'static str {
         (Lang::De, DevKeyGone) => "Der Schlüssel wurde schon heruntergeladen oder der Entwicklermodus ist aus.",
         (Lang::Tr, DevKeyGone) => "Anahtar zaten indirildi veya geliştirici modu kapalı.",
         (Lang::En, DevKeyGone) => "The key was already downloaded or developer mode is off.",
+
+        (Lang::De, DevOnDone) => "Der Entwicklermodus ist eingeschaltet.",
+        (Lang::Tr, DevOnDone) => "Geliştirici modu açıldı.",
+        (Lang::En, DevOnDone) => "Developer mode is on.",
     }
 }
 

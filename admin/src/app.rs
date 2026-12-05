@@ -1833,7 +1833,7 @@ mod tests {
         fs::write(f.dir.join("devmode-until"), format!("{until}\n")).unwrap();
         let page = text(&get(&mut f.app, &format!("/apply/{id}"), Some(&cookie)));
         assert!(page.contains(&format!(r#"action="/system/devmode/key/{id}""#)));
-        assert!(page.contains(r#"<p class="devmode" role="status">"#));
+        assert!(page.contains(r#"<p class="devmode">"#));
         assert!(!page.contains("PRIVATE KEY"));
         let download = post(
             &mut f.app,

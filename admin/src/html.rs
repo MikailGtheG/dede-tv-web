@@ -762,7 +762,7 @@ fn hours_minutes(lang: Lang, seconds: u64) -> String {
 
 pub fn devmode_banner(lang: Lang, left: u64) -> String {
     format!(
-        r#"<p class="devmode" role="status"><a href="/system#devmode">{} {}</a></p>
+        r#"<p class="devmode"><a href="/system#devmode">{} {}</a></p>
 "#,
         escape(t(lang, Text::DevActive)),
         escape(&hours_minutes(lang, left))
@@ -808,10 +808,12 @@ fn devmode_section(lang: Lang, csrf: &str, devmode: Option<(u64, String)>) -> St
 pub fn devmode_key(lang: Lang, csrf: &str, id: &str) -> String {
     let body = format!(
         r#"<h1>{title}</h1>
+<p class="msg ok" role="status">{done}</p>
 <p>{hint}</p>
 {download}
 <p><a href="/system">← {back}</a></p>"#,
         title = escape(t(lang, Text::DevKeyTitle)),
+        done = escape(t(lang, Text::DevOnDone)),
         hint = escape(t(lang, Text::DevKeyHint)),
         download = post_button(
             &format!("/system/devmode/key/{id}"),
