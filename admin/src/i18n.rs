@@ -330,6 +330,15 @@ pub enum Text {
     DevKeyDownload,
     DevKeyGone,
     DevOnDone,
+    AudioTitle,
+    AudioHint,
+    AudioAuto,
+    AudioInternal,
+    AudioTv,
+    AudioOutput,
+    AudioNotConnected,
+    AudioTest,
+    AudioTestPlayed,
 }
 
 pub fn t(lang: Lang, text: Text) -> &'static str {
@@ -1428,9 +1437,9 @@ pub fn t(lang: Lang, text: Text) -> &'static str {
         (Lang::Tr, DevKeyTitle) => "SSH anahtarı",
         (Lang::En, DevKeyTitle) => "Key for SSH",
 
-        (Lang::De, DevKeyHint) => "Der Schlüssel kann nur einmal heruntergeladen werden, danach ist er vom Gerät gelöscht. Gut aufbewahren; beim nächsten Einschalten gibt es einen neuen.",
-        (Lang::Tr, DevKeyHint) => "Anahtar yalnızca bir kez indirilebilir, sonra cihazdan silinir. İyi saklayın; bir sonraki açılışta yeni bir anahtar verilir.",
-        (Lang::En, DevKeyHint) => "The key can be downloaded only once, then it is deleted from the device. Keep it safe; switching on again makes a new one.",
+        (Lang::De, DevKeyHint) => "Der Schlüssel kann nur einmal heruntergeladen werden, danach ist er vom Gerät gelöscht. Gut aufbewahren; beim nächsten Einschalten gibt es einen neuen. Vor dem ersten Anmelden: chmod 600 dede-tv-dev.key",
+        (Lang::Tr, DevKeyHint) => "Anahtar yalnızca bir kez indirilebilir, sonra cihazdan silinir. İyi saklayın; bir sonraki açılışta yeni bir anahtar verilir. İlk girişten önce: chmod 600 dede-tv-dev.key",
+        (Lang::En, DevKeyHint) => "The key can be downloaded only once, then it is deleted from the device. Keep it safe; switching on again makes a new one. Before the first sign-in: chmod 600 dede-tv-dev.key",
 
         (Lang::De, DevKeyDownload) => "Schlüssel herunterladen",
         (Lang::Tr, DevKeyDownload) => "Anahtarı indir",
@@ -1443,6 +1452,42 @@ pub fn t(lang: Lang, text: Text) -> &'static str {
         (Lang::De, DevOnDone) => "Der Entwicklermodus ist eingeschaltet.",
         (Lang::Tr, DevOnDone) => "Geliştirici modu açıldı.",
         (Lang::En, DevOnDone) => "Developer mode is on.",
+
+        (Lang::De, AudioTitle) => "Tonausgabe",
+        (Lang::Tr, AudioTitle) => "Ses çıkışı",
+        (Lang::En, AudioTitle) => "Sound output",
+
+        (Lang::De, AudioHint) => "Wo der Ton zu hören ist. Wird der Fernseher aus- und wieder eingeschaltet, kommt der Ton von selbst wieder dorthin. Nach dem Speichern prüft der Testton die Wahl.",
+        (Lang::Tr, AudioHint) => "Sesin nereden duyulacağı. Televizyon kapatılıp açıldığında ses kendiliğinden oraya döner. Kaydettikten sonra test sesiyle seçimi kontrol edin.",
+        (Lang::En, AudioHint) => "Where the sound is heard. When the TV is switched off and on again, the sound returns there by itself. After saving, the test tone checks the choice.",
+
+        (Lang::De, AudioAuto) => "Automatisch: der Fernseher, sobald er angeschlossen ist",
+        (Lang::Tr, AudioAuto) => "Otomatik: bağlandığı anda televizyon",
+        (Lang::En, AudioAuto) => "Automatic: the TV as soon as it is connected",
+
+        (Lang::De, AudioInternal) => "Eingebauter Lautsprecher",
+        (Lang::Tr, AudioInternal) => "Dahili hoparlör",
+        (Lang::En, AudioInternal) => "Built-in speaker",
+
+        (Lang::De, AudioTv) => "Fernseher",
+        (Lang::Tr, AudioTv) => "Televizyon",
+        (Lang::En, AudioTv) => "TV",
+
+        (Lang::De, AudioOutput) => "Ausgang",
+        (Lang::Tr, AudioOutput) => "Çıkış",
+        (Lang::En, AudioOutput) => "Output",
+
+        (Lang::De, AudioNotConnected) => "nichts angeschlossen",
+        (Lang::Tr, AudioNotConnected) => "bağlı değil",
+        (Lang::En, AudioNotConnected) => "nothing connected",
+
+        (Lang::De, AudioTest) => "Testton abspielen",
+        (Lang::Tr, AudioTest) => "Test sesi çal",
+        (Lang::En, AudioTest) => "Play test tone",
+
+        (Lang::De, AudioTestPlayed) => "Der Testton ist gleich zu hören.",
+        (Lang::Tr, AudioTestPlayed) => "Test sesi birazdan duyulacak.",
+        (Lang::En, AudioTestPlayed) => "The test tone will be heard in a moment.",
     }
 }
 

@@ -1,6 +1,7 @@
 //! Dede TV administration console: local web interface, no root rights.
 pub mod app;
 pub mod apply;
+pub mod audio;
 pub mod auth;
 pub mod backup;
 pub mod channels;
