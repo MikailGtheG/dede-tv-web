@@ -1,0 +1,13 @@
+#EXTM3U
+#EXTINF:-1 tvg-id="TRT1.tr" tvg-chno="1" group-title="Türk TV",TRT 1
+https://tv-trt1.medya.trt.com.tr/master.m3u8
+#EXTINF:-1 tvg-id="Kanal7.tr" tvg-chno="2" group-title="Türk TV",Kanal 7
+https://kanal7-live.daioncdn.net/kanal7/kanal7.m3u8
+#EXTINF:-1 tvg-id="DiyanetTV.tr" tvg-chno="3" group-title="Türk TV",Diyanet TV
+https://eustr73.mediatriple.net/videoonlylive/mtikoimxnztxlive/broadcast_5e3bf95a47e07.smil/playlist.m3u8
+#EXTINF:-1 tvg-id="CNNTurk.tr" tvg-chno="4" group-title="Türk TV",CNN Türk
+http://85.117.61.84/cnnturk/index.m3u8
+#EXTINF:-1 tvg-id="Kanal7Avrupa.tr" tvg-chno="5" group-title="Yedek",Kanal 7 Avrupa
+https://livetv.radyotvonline.net/kanal7live/kanal7avr/playlist.m3u8
+#EXTINF:-1 tvg-id="Kanal7.tr" tvg-chno="6" group-title="Yedek",Kanal 7 (Yedek)
+https://kanal7.blutv.com/blutv_kanal7_live/live.m3u8
