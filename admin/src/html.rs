@@ -1367,7 +1367,7 @@ fn audio_section(lang: Lang, csrf: &str, outputs: &[crate::audio::Output], chose
             csrf,
             &[],
             t(lang, Text::AudioTest),
-            ""
+            "link wide"
         ),
     )
 }
