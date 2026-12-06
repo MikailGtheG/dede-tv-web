@@ -7,8 +7,8 @@ https://kanal7-live.daioncdn.net/kanal7/kanal7.m3u8
 https://eustr73.mediatriple.net/videoonlylive/mtikoimxnztxlive/broadcast_5e3bf95a47e07.smil/playlist.m3u8
 #EXTINF:-1 tvg-id="CNNTurk.tr" tvg-chno="4" group-title="Türk TV",CNN Türk
 http://85.117.61.84/cnnturk/index.m3u8
-#EXTINF:-1 tvg-id="TV8.tr" tvg-chno="5" group-title="Türk TV",TV8
-https://tv8.daioncdn.net/tv8/tv8.m3u8?app=7ddc255a-ef47-4e81-ab14-c0e5f2949788&ce=3
+#EXTINF:-1 tvg-id="TV8International.tr" tvg-chno="5" group-title="Türk TV",TV8 International
+https://tgn.bozztv.com/dvrfl05/gin-tv8int/tracks-v1a1/mono.m3u8
 #EXTINF:-1 tvg-id="ATV.tr" tvg-chno="6" group-title="Türk TV",ATV
 https://rnttwmjcin.turknet.ercdn.net/lcpmvefbyo/atv/atv_1080p.m3u8
 #EXTINF:-1 tvg-id="EuroD.tr" tvg-chno="7" group-title="Türk TV",Euro D
