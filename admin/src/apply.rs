@@ -162,6 +162,39 @@ pub fn submit_install(state: &Path, disk: &str) -> std::io::Result<String> {
     queue(state, json!({ "kind": "install", "disk": disk }))
 }
 
+/// Channel keys in the wanted order and the blocked ones; the TV restarts.
+pub fn submit_lineup(state: &Path, order: &[&str], blocked: &[&str]) -> std::io::Result<String> {
+    queue(
+        state,
+        json!({"kind": "lineup", "order": order, "blocked": blocked}),
+    )
+}
+
+/// A channel the guard noted as dead may be chosen again.
+pub fn submit_dead_release(state: &Path, key: &str) -> std::io::Result<String> {
+    queue(state, json!({"kind": "dead-release", "key": key}))
+}
+
+/// The camera module; an empty password keeps the stored one. Passwords
+/// only pass through the request file, which the helper removes.
+pub fn submit_cameras(
+    state: &Path,
+    enabled: bool,
+    nextcloud: [&str; 4],
+    cameras: &[[&str; 3]],
+) -> std::io::Result<String> {
+    let [url, user, password, folder] = nextcloud;
+    let cameras: Vec<Value> = cameras
+        .iter()
+        .map(|[name, host, password]| json!({"name": name, "host": host, "password": password}))
+        .collect();
+    queue(
+        state,
+        json!({"kind": "cameras", "enabled": enabled, "cameras": cameras,
+               "nextcloud": {"url": url, "user": user, "password": password, "folder": folder}}),
+    )
+}
+
 fn queue(state: &Path, mut request: Value) -> std::io::Result<String> {
     let id = random_token()[..32].to_string();
     request["id"] = json!(id);

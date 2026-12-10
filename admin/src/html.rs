@@ -170,6 +170,7 @@ pub fn channels(
     csrf: &str,
     list: &[crate::channels::Channel],
     films: &[usize],
+    media: Option<&crate::optimize::Status>,
     message: Option<Notice>,
 ) -> String {
     let mut rows = String::new();
@@ -197,14 +198,463 @@ pub fn channels(
 <h1>{title}</h1>
 {notice}<p>{intro}</p>
 <nav class="rows">{rows}</nav>
-<a class="button" href="/channels/new">+ {new}</a>"#,
+<a class="button" href="/channels/new">+ {new}</a>
+{media}"#,
         back = escape(t(lang, Text::Back)),
         title = escape(t(lang, Text::ChannelsTitle)),
         notice = notice(lang, message),
         intro = escape(t(lang, Text::ChannelsIntro)),
         new = escape(t(lang, Text::NewChannel)),
+        media = media.map(|m| media_status(lang, m)).unwrap_or_default(),
     );
     page(lang, Text::ChannelsTitle, &logout_form(lang, csrf), &body)
+}
+
+/// All channels of the TV: move, block and save; dead ones can be released.
+/// `order` and `blocked` are positions into `list` (the draft).
+#[allow(clippy::too_many_arguments)]
+pub fn lineup(
+    lang: Lang,
+    csrf: &str,
+    list: &[crate::lineup::Entry],
+    order: &[usize],
+    blocked: &std::collections::HashSet<usize>,
+    dead: &std::collections::HashSet<String>,
+    changed: bool,
+    message: Option<Notice>,
+) -> String {
+    let numbers = crate::lineup::numbers(order, blocked);
+    let button = |act: &str, row: usize, label: Text, text: &str, class: &str, disabled: bool| {
+        format!(
+            r#"<button class="{class}" type="submit" name="act" value="{act}:{row}" aria-label="{l}" title="{l}"{}>{text}</button>"#,
+            if disabled { " disabled" } else { "" },
+            l = escape(t(lang, label)),
+            text = escape(text),
+        )
+    };
+    let mut rows = String::new();
+    for (row, &i) in order.iter().enumerate() {
+        let entry = &list[i];
+        let is_blocked = blocked.contains(&i);
+        let state = if is_blocked {
+            format!(
+                r#"<span class="size">{}</span>"#,
+                escape(t(lang, Text::LineupBlocked))
+            )
+        } else if dead.contains(&entry.key) {
+            format!(
+                r#"<span class="size dead">{}</span><button class="link" type="submit" name="release" value="{i}">{}</button>"#,
+                escape(t(lang, Text::LineupDead)),
+                escape(t(lang, Text::LineupRelease))
+            )
+        } else {
+            String::new()
+        };
+        let toggle = if is_blocked {
+            button(
+                "toggle",
+                row,
+                Text::LineupUnblock,
+                t(lang, Text::LineupUnblock),
+                "link",
+                false,
+            )
+        } else {
+            button(
+                "toggle",
+                row,
+                Text::LineupBlock,
+                t(lang, Text::LineupBlock),
+                "link",
+                false,
+            )
+        };
+        let _ = write!(
+            rows,
+            r#"<div class="row film{grey}"><span class="num">{num}</span><span class="title">{name}<span class="size">{kind}</span>{state}</span><span class="actions">{up}{down}{toggle}</span></div>"#,
+            grey = if is_blocked { " blocked" } else { "" },
+            num = numbers[row].map_or("–".to_string(), |n| format!("{n:02}")),
+            name = escape(&entry.name),
+            kind = escape(t(
+                lang,
+                if entry.own {
+                    Text::LineupOwn
+                } else {
+                    Text::LineupInternet
+                }
+            )),
+            up = button("up", row, Text::MoveUp, "↑", "round", row == 0),
+            down = button(
+                "down",
+                row,
+                Text::MoveDown,
+                "↓",
+                "round",
+                row + 1 == order.len()
+            ),
+        );
+    }
+    let content = if list.is_empty() {
+        format!(
+            r#"<p class="empty">{}</p>"#,
+            escape(t(lang, Text::LineupEmpty))
+        )
+    } else {
+        format!(
+            r#"<form method="post" action="/lineup">{token}{order}{blocked}
+<div class="rows films">{rows}</div>
+{unsaved}<p class="hint">{hint}</p>
+<button type="submit" name="act" value="save">{save}</button>
+</form>"#,
+            token = hidden("csrf", csrf),
+            order = hidden("order", &crate::lineup::join(order.iter().copied())),
+            blocked = hidden("blocked", &{
+                let mut b: Vec<usize> = blocked.iter().copied().collect();
+                b.sort_unstable();
+                crate::lineup::join(b)
+            }),
+            unsaved = if changed {
+                format!(
+                    r#"<p class="msg warn" role="status">{}</p>"#,
+                    escape(t(lang, Text::LineupUnsaved))
+                )
+            } else {
+                String::new()
+            },
+            hint = escape(t(lang, Text::LineupHint)),
+            save = escape(t(lang, Text::LineupSave)),
+        )
+    };
+    let body = format!(
+        r#"<p><a href="/">← {back}</a></p>
+<h1>{title}</h1>
+{notice}<p>{intro}</p>
+{content}"#,
+        back = escape(t(lang, Text::Back)),
+        title = escape(t(lang, Text::LineupTitle)),
+        notice = notice(lang, message),
+        intro = escape(t(lang, Text::LineupIntro)),
+    );
+    page(lang, Text::LineupTitle, &logout_form(lang, csrf), &body)
+}
+
+/// The camera module: settings, the service's report, buffered recordings
+/// and fetching a recording from a camera.
+pub fn cameras(
+    lang: Lang,
+    csrf: &str,
+    settings: &crate::cameras::Settings,
+    status: Option<&crate::cameras::Status>,
+    clips: &[(String, Vec<crate::cameras::Clip>)],
+    message: Option<Notice>,
+) -> String {
+    use crate::cameras::{clip_time, local_label, MAX_CAMERAS, MAX_MINUTES};
+    let tx = |text| escape(t(lang, text));
+    let keep = tx(Text::CamKeep);
+    let mut rows = String::new();
+    let shown = (settings.cameras.len() + 1).min(MAX_CAMERAS);
+    for i in 0..shown {
+        let camera = settings.cameras.get(i).cloned().unwrap_or_default();
+        let placeholder = if camera.password_set {
+            " placeholder=\"••••••••\""
+        } else {
+            ""
+        };
+        let _ = write!(
+            rows,
+            r#"<fieldset><label for="cn{i}">{name}</label>
+<input id="cn{i}" name="cam_name_{i}" maxlength="40" autocomplete="off" value="{cname}">
+<label for="ch{i}">{host}</label>
+<input id="ch{i}" name="cam_host_{i}" maxlength="253" inputmode="url" autocomplete="off" value="{chost}">
+<label for="cp{i}">{password}</label>
+<input id="cp{i}" name="cam_password_{i}" type="password" maxlength="128" autocomplete="new-password"{placeholder}>
+{keep_hint}</fieldset>
+"#,
+            name = tx(Text::CamName),
+            cname = escape(&camera.name),
+            host = tx(Text::CamHost),
+            chost = escape(&camera.host),
+            password = tx(Text::CamPassword),
+            keep_hint = if camera.password_set {
+                format!(r#"<p class="hint">{keep}</p>"#)
+            } else {
+                String::new()
+            },
+        );
+    }
+    let report = match status {
+        None => format!(r#"<p class="empty">{}</p>"#, tx(Text::CamNoStatus)),
+        Some(status) => {
+            let mut out = String::from(r#"<div class="rows">"#);
+            for state in &status.cameras {
+                let mut parts = Vec::new();
+                if let (Some(capacity), Some(free)) = (state.capacity, state.free) {
+                    parts.push(format!(
+                        "{} {} % ({} / {})",
+                        tx(Text::CamCard),
+                        free * 100 / capacity.max(1),
+                        gigabytes(free),
+                        gigabytes(capacity)
+                    ));
+                }
+                if state.limit > 0 {
+                    parts.push(format!(
+                        "{} {} / {}",
+                        tx(Text::CamBuffer),
+                        gigabytes(state.buffered),
+                        gigabytes(state.limit)
+                    ));
+                }
+                if state.unsent > 0 {
+                    parts.push(format!("{} {}", tx(Text::CamWaiting), state.unsent));
+                }
+                if state.full {
+                    parts.push(tx(Text::CamFull));
+                }
+                let error = match state.error.as_deref() {
+                    Some("sd") => Some(Text::CamErrSd),
+                    Some("fetch") => Some(Text::CamErrFetch),
+                    Some("upload") => Some(Text::CamErrUpload),
+                    Some(_) => Some(Text::CamErrCamera),
+                    None => None,
+                };
+                if let Some(error) = error {
+                    parts.push(format!(r#"<strong class="warn">{}</strong>"#, tx(error)));
+                }
+                let _ = write!(
+                    out,
+                    r#"<div class="row"><span><b>{}</b><br><small>{}</small></span></div>"#,
+                    escape(&state.name),
+                    parts.join(" · ")
+                );
+            }
+            out.push_str("</div>");
+            out
+        }
+    };
+    let offset = status.map_or(0, |s| s.utc_offset);
+    let mut recordings = String::new();
+    for (camera, list) in clips {
+        let _ = write!(recordings, "<h2>{}</h2>", escape(camera));
+        if list.is_empty() {
+            let _ = write!(
+                recordings,
+                r#"<p class="empty">{}</p>"#,
+                tx(Text::CamNoRecordings)
+            );
+            continue;
+        }
+        recordings.push_str(r#"<nav class="rows">"#);
+        for clip in list {
+            let Some((start, seconds)) = clip_time(&clip.name) else {
+                continue;
+            };
+            let _ = write!(
+                recordings,
+                r#"<a class="row" href="/cameras/clip?camera={cam}&amp;name={name}{relay}" download><span>{when} · {minutes} min{asked}</span><span class="size">{size}</span></a>"#,
+                cam = escape(&crate::cameras::slug(camera)),
+                name = escape(&clip.name),
+                relay = if clip.relay { "&amp;relay=1" } else { "" },
+                when = local_label(start, offset),
+                minutes = seconds.div_ceil(60),
+                asked = if clip.relay {
+                    format!(" ({})", tx(Text::CamAsked))
+                } else {
+                    String::new()
+                },
+                size = gigabytes(clip.bytes),
+            );
+        }
+        recordings.push_str("</nav>");
+    }
+    let fetch = if settings.enabled && !settings.cameras.is_empty() {
+        let mut options = String::new();
+        for camera in &settings.cameras {
+            let _ = write!(options, "<option>{}</option>", escape(&camera.name));
+        }
+        format!(
+            r#"<h2>{title}</h2>
+<form method="post" action="/cameras/fetch">
+{token}
+<label for="fc">{camera}</label>
+<select id="fc" name="camera">{options}</select>
+<label for="fd">{date}</label>
+<input id="fd" name="date" type="date" required>
+<label for="ft">{from}</label>
+<input id="ft" name="time" type="time" required>
+<label for="fm">{minutes}</label>
+<input id="fm" name="minutes" type="number" min="1" max="{max}" value="10" required>
+<p class="hint">{hint}</p>
+<button type="submit">{title}</button>
+</form>"#,
+            title = tx(Text::CamFetch),
+            token = hidden("csrf", csrf),
+            camera = tx(Text::CamName),
+            date = tx(Text::CamDate),
+            from = tx(Text::CamFrom),
+            minutes = tx(Text::CamMinutes),
+            max = MAX_MINUTES,
+            hint = tx(Text::CamFetchHint),
+        )
+    } else {
+        String::new()
+    };
+    let body = format!(
+        r#"<p><a href="/">← {back}</a></p>
+<h1>{title}</h1>
+{notice}<p>{intro}</p>
+<p class="hint">{delete_hint}</p>
+<h2>{status_title}</h2>
+{report}
+{recordings_title}
+{recordings}
+{fetch}
+<form method="post" action="/cameras">
+{token}
+<label class="choice"><input type="checkbox" name="enabled" value="1"{checked}> {enabled}</label>
+<h2>{nextcloud}</h2>
+<label for="nu">{url}</label>
+<input id="nu" name="nc_url" type="url" inputmode="url" maxlength="2048" autocomplete="off" value="{nc_url}">
+<label for="nn">{user}</label>
+<input id="nn" name="nc_user" maxlength="128" autocomplete="off" value="{nc_user}">
+<label for="np">{app_password}</label>
+<input id="np" name="nc_password" type="password" maxlength="128" autocomplete="new-password">
+{nc_keep}<label for="nf">{folder}</label>
+<input id="nf" name="nc_folder" maxlength="120" autocomplete="off" value="{nc_folder}">
+<h2>{cameras_title}</h2>
+<p class="hint">{row_hint}</p>
+{rows}<button type="submit">{save}</button>
+</form>"#,
+        back = tx(Text::Back),
+        title = tx(Text::CamTitle),
+        notice = notice(lang, message),
+        intro = tx(Text::CamIntro),
+        delete_hint = tx(Text::CamDeleteHint),
+        status_title = tx(Text::CamStatus),
+        recordings_title = if clips.is_empty() {
+            String::new()
+        } else {
+            format!("<h2>{}</h2>", tx(Text::CamRecordings))
+        },
+        token = hidden("csrf", csrf),
+        checked = if settings.enabled { " checked" } else { "" },
+        enabled = tx(Text::CamEnabled),
+        nextcloud = tx(Text::CamNextcloud),
+        url = tx(Text::CamUrl),
+        nc_url = escape(&settings.url),
+        user = tx(Text::CamUser),
+        nc_user = escape(&settings.user),
+        app_password = tx(Text::CamAppPassword),
+        nc_keep = if settings.password_set {
+            format!(r#"<p class="hint">{keep}</p>"#)
+        } else {
+            String::new()
+        },
+        folder = tx(Text::CamFolder),
+        nc_folder = escape(&settings.folder),
+        cameras_title = tx(Text::CamTitle),
+        row_hint = tx(Text::CamRowHint),
+        save = tx(Text::Save),
+    );
+    page(lang, Text::CamTitle, &logout_form(lang, csrf), &body)
+}
+
+/// Viewing time per channel (hours:minutes) over three windows and in all.
+pub fn stats(lang: Lang, csrf: &str, rows: &[crate::stats::Row]) -> String {
+    let mut table = String::new();
+    for row in rows {
+        let _ = write!(
+            table,
+            "<tr><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>",
+            escape(&row.name),
+            crate::stats::hours(row.seconds[0]),
+            crate::stats::hours(row.seconds[1]),
+            crate::stats::hours(row.seconds[2]),
+            crate::stats::hours(row.seconds[3]),
+        );
+    }
+    let content = if rows.is_empty() {
+        format!(
+            r#"<p class="empty">{}</p>"#,
+            escape(t(lang, Text::StatsEmpty))
+        )
+    } else {
+        format!(
+            r#"<table class="stats"><tr><th>{channel}</th><th>{day}</th><th>{week}</th><th>{month}</th><th>{all}</th></tr>{table}</table>
+<p class="hint">{unit}</p>
+<p><a class="row" href="/stats/viewing.csv" download>{download}</a></p>"#,
+            channel = escape(t(lang, Text::StatsChannel)),
+            day = escape(t(lang, Text::Stats24h)),
+            week = escape(t(lang, Text::Stats7d)),
+            month = escape(t(lang, Text::Stats30d)),
+            all = escape(t(lang, Text::StatsAll)),
+            unit = escape(t(lang, Text::StatsUnit)),
+            download = escape(t(lang, Text::StatsDownload)),
+        )
+    };
+    let body = format!(
+        r#"<p><a href="/">← {back}</a></p>
+<h1>{title}</h1>
+<p>{intro}</p>
+{content}"#,
+        back = escape(t(lang, Text::Back)),
+        title = escape(t(lang, Text::StatsTitle)),
+        intro = escape(t(lang, Text::StatsIntro)),
+    );
+    page(lang, Text::StatsTitle, &logout_form(lang, csrf), &body)
+}
+
+/// Film optimiser: how far it is, what it does now.
+fn media_status(lang: Lang, m: &crate::optimize::Status) -> String {
+    let how = format!(
+        "{} {}",
+        if m.target == "hevc" { "H.265" } else { "H.264" },
+        t(
+            lang,
+            if m.gpu {
+                Text::MediaGpu
+            } else {
+                Text::MediaCpu
+            }
+        )
+    );
+    let mut lines = vec![format!(
+        "<p>{}</p>",
+        escape(&t(lang, Text::MediaHint).replace("{how}", &how))
+    )];
+    lines.push(format!(
+        r#"<p class="msg ok" role="status">{} / {} {}</p>"#,
+        m.ready,
+        m.films,
+        escape(t(lang, Text::MediaReady))
+    ));
+    if let Some((name, progress)) = &m.current {
+        let note = if m.paused {
+            t(lang, Text::MediaPaused)
+        } else {
+            ""
+        };
+        lines.push(format!(
+            r#"<p>{} {} – {:.0} % {}</p><progress max="100" value="{:.0}"></progress>"#,
+            escape(t(lang, Text::MediaNow)),
+            escape(name),
+            progress * 100.0,
+            escape(note),
+            progress * 100.0
+        ));
+    }
+    if m.failed > 0 {
+        lines.push(format!(
+            r#"<p class="hint">{} {}</p>"#,
+            m.failed,
+            escape(t(lang, Text::MediaFailed))
+        ));
+    }
+    format!(
+        "<h2>{}</h2>\n{}",
+        escape(t(lang, Text::MediaTitle)),
+        lines.join("\n")
+    )
 }
 
 pub fn new_channel(
@@ -1571,11 +2021,14 @@ pub fn home(lang: Lang, csrf: &str, message: Option<Notice>) -> String {
         escape(t(lang, Text::LogOut))
     );
     let body = format!(
-        "<h1>{}</h1>\n{}<p>{}</p>\n<nav class=\"rows\"><a class=\"row\" href=\"/tv\">{}</a><a class=\"row\" href=\"/channels\">{}</a><a class=\"row\" href=\"/iptv\">{}</a><a class=\"row\" href=\"/remote\">{}</a><a class=\"row\" href=\"/controls\">{}</a><a class=\"row\" href=\"/language\">{}</a><a class=\"row\" href=\"/updates\">{}</a><a class=\"row\" href=\"/system\">{}</a></nav>",
+        "<h1>{}</h1>\n{}<p>{}</p>\n<nav class=\"rows\"><a class=\"row\" href=\"/tv\">{}</a><a class=\"row\" href=\"/lineup\">{}</a><a class=\"row\" href=\"/stats\">{}</a><a class=\"row\" href=\"/cameras\">{}</a><a class=\"row\" href=\"/channels\">{}</a><a class=\"row\" href=\"/iptv\">{}</a><a class=\"row\" href=\"/remote\">{}</a><a class=\"row\" href=\"/controls\">{}</a><a class=\"row\" href=\"/language\">{}</a><a class=\"row\" href=\"/updates\">{}</a><a class=\"row\" href=\"/system\">{}</a></nav>",
         escape(t(lang, Text::HomeTitle)),
         notice(lang, message),
         escape(t(lang, Text::HomeIntro)),
         escape(t(lang, Text::TvTitle)),
+        escape(t(lang, Text::LineupTitle)),
+        escape(t(lang, Text::StatsTitle)),
+        escape(t(lang, Text::CamTitle)),
         escape(t(lang, Text::ChannelsTitle)),
         escape(t(lang, Text::IptvTitle)),
         escape(t(lang, Text::RemoteTitle)),

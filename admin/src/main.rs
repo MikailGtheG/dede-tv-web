@@ -227,6 +227,40 @@ fn restore_upload(app: &Mutex<App>, mut request: tiny_http::Request, envelope: R
     }
 }
 
+/// A camera recording, streamed from disk.
+fn camera_clip(app: &Mutex<App>, request: tiny_http::Request, envelope: &Request) {
+    let path = app
+        .lock()
+        .unwrap()
+        .camera_clip(envelope.cookie.as_deref(), &envelope.query);
+    let file = path.as_ref().and_then(|p| std::fs::File::open(p).ok());
+    let (Some(path), Some(file)) = (path, file) else {
+        return respond(request, Response::empty(404));
+    };
+    let Ok(length) = file.metadata().map(|m| m.len()) else {
+        return respond(request, Response::empty(404));
+    };
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let headers = [
+        ("Content-Type", "video/mp4".to_string()),
+        (
+            "Content-Disposition",
+            format!(r#"attachment; filename="{name}""#),
+        ),
+    ];
+    let mut response =
+        tiny_http::Response::new(200.into(), Vec::new(), file, Some(length as usize), None);
+    for (name, value) in headers
+        .into_iter()
+        .chain(Response::empty(200).with_security_headers().headers)
+    {
+        if let Ok(h) = tiny_http::Header::from_bytes(name.as_bytes(), value.as_bytes()) {
+            response.add_header(h);
+        }
+    }
+    let _ = request.respond(response);
+}
+
 /// The next frame of the TV picture; waits for dede-live without the lock.
 fn live_frame(app: &Mutex<App>, request: tiny_http::Request, envelope: &Request) {
     let socket = {
@@ -271,6 +305,9 @@ fn serve(app: &Mutex<App>, mut request: tiny_http::Request) {
     }
     if envelope.method == "POST" && envelope.path == "/system/restore" {
         return restore_upload(app, request, envelope);
+    }
+    if envelope.method == "GET" && envelope.path == "/cameras/clip" {
+        return camera_clip(app, request, &envelope);
     }
     if envelope.method == "GET" && envelope.path == "/tv/frame.jpg" {
         return live_frame(app, request, &envelope);
@@ -333,6 +370,18 @@ fn main() {
             "DEDE_MEASURE_REPORT",
             "/run/dede-measure/report.txt",
         )),
+        lineup_dir: PathBuf::from(setting("DEDE_LINEUP_DIR", "/srv/dede-tv/lineup")),
+        stats_dir: PathBuf::from(setting("DEDE_STATS_DIR", "/srv/dede-tv/stats")),
+        media_status: PathBuf::from(setting("DEDE_MEDIA_STATUS", "/run/dede-media/status.json")),
+        camera_public: PathBuf::from(setting(
+            "DEDE_CAMERA_PUBLIC",
+            "/etc/dede-tv/cameras-public.json",
+        )),
+        camera_status: PathBuf::from(setting(
+            "DEDE_CAMERA_STATUS",
+            "/run/dede-camera/status.json",
+        )),
+        camera_root: PathBuf::from(setting("DEDE_CAMERA_ROOT", "/srv/dede-tv/cameras")),
     })));
     let server = match tiny_http::Server::http(&listen) {
         Ok(server) => Arc::new(server),
