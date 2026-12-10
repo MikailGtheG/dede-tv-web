@@ -468,11 +468,10 @@ pub fn cameras(
         recordings.push_str("</nav>");
     }
     let fetch = if settings.enabled && !settings.cameras.is_empty() {
-        let options: String = settings
-            .cameras
-            .iter()
-            .map(|c| format!("<option>{}</option>", escape(&c.name)))
-            .collect();
+        let mut options = String::new();
+        for camera in &settings.cameras {
+            let _ = write!(options, "<option>{}</option>", escape(&camera.name));
+        }
         format!(
             r#"<h2>{title}</h2>
 <form method="post" action="/cameras/fetch">
