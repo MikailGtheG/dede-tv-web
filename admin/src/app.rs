@@ -1,5 +1,6 @@
 //! Request handling, independent of the HTTP server library.
 use crate::apply;
+use crate::audio;
 use crate::auth::{
     check_new_password, constant_time_eq, random_token, PasswordProblem, PasswordStore, Sessions,
     SetupCode, Throttle,
@@ -55,6 +56,9 @@ pub struct Config {
     pub live_socket: PathBuf,
     /// End of the developer mode (unix time), written by the root helper.
     pub devmode_until: PathBuf,
+    /// ALSA's view of the sound outputs (/proc/asound).
+    pub asound: PathBuf,
+    pub audio_config: PathBuf,
 }
 
 pub struct Request {
@@ -300,6 +304,18 @@ impl App {
         reply
     }
 
+    fn controls_page(
+        &self,
+        lang: Lang,
+        csrf: &str,
+        state: &controls::State,
+        notice: Option<Notice>,
+    ) -> String {
+        let outputs = audio::outputs(&self.config.asound);
+        let chosen = audio::choice(&self.config.audio_config);
+        html::controls(lang, csrf, state, (&outputs, &chosen), notice)
+    }
+
     fn system_page(
         &self,
         request: &Request,
@@ -487,7 +503,7 @@ impl App {
             ["language"] => Response::html(200, html::language(lang, csrf)),
             ["controls"] => {
                 let state = controls::read(&self.config.remote_control_config);
-                Response::html(200, html::controls(lang, csrf, &state, notice))
+                Response::html(200, self.controls_page(lang, csrf, &state, notice))
             }
             ["iptv"] => {
                 let host = apply::iptv_host(&self.config.iptv_config);
@@ -792,6 +808,33 @@ impl App {
                 Err(_) => Response::redirect("/tv?n=tv-offline"),
             };
         }
+        if let ["controls", "audio", what @ ..] = parts.as_slice() {
+            return match what {
+                [] => {
+                    let output = field(form, "output");
+                    if !audio::valid(output) {
+                        return Response::redirect("/controls");
+                    }
+                    self.queued(
+                        apply::submit_audio(&self.config.state_dir, output),
+                        "/controls",
+                        request,
+                        "sound output",
+                    )
+                }
+                ["test"] => {
+                    // Kodi's setup service plays the tone (group dede reads it).
+                    match fs::write(self.config.runtime_dir.join("audio-test"), b"test\n") {
+                        Ok(()) => Response::redirect("/controls?n=audio-test"),
+                        Err(e) => {
+                            eprintln!("dede-tv-admin: cannot ask for the test tone: {e}");
+                            Response::redirect("/controls?n=save-failed")
+                        }
+                    }
+                }
+                _ => Response::html(404, html::rejected(lang)),
+            };
+        }
         if let ["controls", what] = parts.as_slice() {
             let action = field(form, "action");
             let known = controls::ACTIONS.contains(&action);
@@ -814,7 +857,7 @@ impl App {
                             let state = controls::read(&self.config.remote_control_config);
                             return Response::html(
                                 200,
-                                html::controls(
+                                self.controls_page(
                                     lang,
                                     csrf,
                                     &state,
@@ -1322,6 +1365,7 @@ fn notice_from_query(query: &str) -> Option<Notice> {
         "restore-bad" => Some(Notice::Error(Text::RestoreBad)),
         "restore-needs-install" => Some(Notice::Error(Text::RestoreNeedsInstall)),
         "dev-key-gone" => Some(Notice::Error(Text::DevKeyGone)),
+        "audio-test" => Some(Notice::Ok(Text::AudioTestPlayed)),
         _ => None,
     }
 }
@@ -1472,6 +1516,8 @@ mod tests {
             press_socket: dir.join("press.sock"),
             live_socket: dir.join("live.sock"),
             devmode_until: dir.join("devmode-until"),
+            asound: dir.join("asound"),
+            audio_config: dir.join("audio.conf"),
         });
         Fixture { app, dir }
     }
@@ -1873,6 +1919,54 @@ mod tests {
         let system = text(&get(&mut f.app, "/system", Some(&cookie)));
         assert!(!system.contains(r#"class="devmode""#));
         assert!(system.contains(r#"action="/system/devmode/on""#));
+    }
+
+    #[test]
+    fn sound_output_choice_and_test_tone() {
+        let mut f = fixture();
+        let (cookie, csrf) = signed_in(&mut f);
+        let card = f.dir.join("asound/card0");
+        fs::create_dir_all(&card).unwrap();
+        fs::write(card.join("id"), "PCH\n").unwrap();
+        fs::write(
+            card.join("eld#3.0"),
+            "monitor_present\t\t1\neld_valid\t\t1\nmonitor_name\t\tBeyond TV\n",
+        )
+        .unwrap();
+        let page = text(&get(&mut f.app, "/controls", Some(&cookie)));
+        assert!(page.contains(r#"name="output" value="auto" checked"#));
+        assert!(page.contains(r#"value="hdmi:PCH:0"> Fernseher: Beyond TV (Ausgang 1)"#));
+        assert!(page.contains(r#"name="output" value="internal""#));
+        let bad = post(
+            &mut f.app,
+            "/controls/audio",
+            &cookie,
+            &format!("csrf={csrf}&output=hdmi%3A..%3A0"),
+        );
+        assert_eq!(header(&bad, "Location"), Some("/controls"));
+        let saved = post(
+            &mut f.app,
+            "/controls/audio",
+            &cookie,
+            &format!("csrf={csrf}&output=hdmi%3APCH%3A0"),
+        );
+        assert!(header(&saved, "Location").unwrap().starts_with("/apply/"));
+        let request = pending_request(&f);
+        assert_eq!(
+            (request["kind"].as_str(), request["output"].as_str()),
+            (Some("audio"), Some("hdmi:PCH:0"))
+        );
+        fs::write(f.dir.join("audio.conf"), "AUDIO_OUTPUT=internal\n").unwrap();
+        let page = text(&get(&mut f.app, "/controls", Some(&cookie)));
+        assert!(page.contains(r#"value="internal" checked"#));
+        let test = post(
+            &mut f.app,
+            "/controls/audio/test",
+            &cookie,
+            &format!("csrf={csrf}"),
+        );
+        assert_eq!(header(&test, "Location"), Some("/controls?n=audio-test"));
+        assert!(f.dir.join("run/audio-test").exists());
     }
 
     #[test]
