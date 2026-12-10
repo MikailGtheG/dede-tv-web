@@ -162,6 +162,19 @@ pub fn submit_install(state: &Path, disk: &str) -> std::io::Result<String> {
     queue(state, json!({ "kind": "install", "disk": disk }))
 }
 
+/// Channel keys in the wanted order and the blocked ones; the TV restarts.
+pub fn submit_lineup(state: &Path, order: &[&str], blocked: &[&str]) -> std::io::Result<String> {
+    queue(
+        state,
+        json!({"kind": "lineup", "order": order, "blocked": blocked}),
+    )
+}
+
+/// A channel the guard noted as dead may be chosen again.
+pub fn submit_dead_release(state: &Path, key: &str) -> std::io::Result<String> {
+    queue(state, json!({"kind": "dead-release", "key": key}))
+}
+
 fn queue(state: &Path, mut request: Value) -> std::io::Result<String> {
     let id = random_token()[..32].to_string();
     request["id"] = json!(id);
