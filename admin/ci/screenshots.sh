@@ -18,7 +18,7 @@ truncate -s 1210M "$work/media/dede-film/Hababam Sınıfı.mp4"
 port=18099
 export DEDE_ADMIN_LISTEN="127.0.0.1:$port" DEDE_ADMIN_STATE="$work/state" DEDE_ADMIN_RUNTIME="$work/run" \
   DEDE_UI_CONFIG="$work/ui.conf" DEDE_CHANNELS_CONFIG="$work/vc.conf" DEDE_MEDIA_ROOT="$work/media" \
-  DEDE_IPTV_CONFIG="$work/iptv.conf" DEDE_REMOTE_CONFIG="$work/remote.conf" DEDE_TS_CONFIG="$work/tailscale.conf" DEDE_UPDATE_STATE="$work/update.conf" DEDE_VERSION_FILE="$work/version" DEDE_SYS_BLOCK="$work/sys-block" DEDE_MOUNTS="$work/mounts"
+  DEDE_IPTV_CONFIG="$work/iptv.conf" DEDE_REMOTE_CONFIG="$work/remote.conf" DEDE_REMOTE_CONTROL_CONFIG="$work/remote-control.conf" DEDE_IPV6_CONFIG="$work/ipv6.conf" DEDE_IF_INET6="$work/if_inet6" DEDE_DYNDNS_STATUS="$work/dyndns-status.json" DEDE_TS_CONFIG="$work/tailscale.conf" DEDE_UPDATE_STATE="$work/update.conf" DEDE_VERSION_FILE="$work/version" DEDE_SYS_BLOCK="$work/sys-block" DEDE_MOUNTS="$work/mounts"
 "$here/target/release/dede-tv-admin" 2>/dev/null & pid=$!
 trap 'kill $pid 2>/dev/null; rm -rf "$work"' EXIT
 url="http://127.0.0.1:$port"
@@ -27,24 +27,27 @@ jar="$work/jar"
 browser=$(command -v chromium || command -v chromium-browser || command -v google-chrome)
 
 lang=de-DE
-shot() { # name path [width height]
-  local name=$1 path=$2 w=${3:-430} h=${4:-1000}
+shot() { # name path [width height scale]
+  local name=$1 path=$2 w=${3:-430} h=${4:-1000} scale=${5:-2}
   curl -fs -b "$jar" "$url$path" -o "$work/html/$name.html"
   sed -i "s#href=\"/style.css\"#href=\"file://$here/static/style.css\"#" "$work/html/$name.html"
   LANGUAGE="${lang%%-*}" "$browser" --headless=new --no-sandbox --lang="$lang" --accept-lang="$lang" --disable-gpu --hide-scrollbars \
-    --force-device-scale-factor=2 --window-size="$w,$h" \
+    --force-device-scale-factor="$scale" --window-size="$w,$h" \
     --screenshot="$work/$name.png" "file://$work/html/$name.html" >/dev/null 2>&1
   echo "DEDE_ADMIN_SHOT: $name $(base64 -w0 "$work/$name.png")"
 }
 
 curl -fs -c "$jar" "$url/setup" -o /dev/null
 shot setup /setup 430 1000
+shot setup-desktop /setup 1920 1080 1
 form=$(awk '/dede_form/{print $7}' "$jar")
 code=$(cat "$work/run/setup-code")
 curl -fs -b "$jar" -c "$jar" -H "Origin: $url" --data-urlencode "form=$form" --data-urlencode "code=$code" \
   --data-urlencode "password=Beispiel-Passwort-1" --data-urlencode "repeat=Beispiel-Passwort-1" "$url/setup" -o /dev/null
 csrf=$(curl -fs -b "$jar" "$url/" | grep -o 'name="csrf" value="[0-9a-f]*"' | head -1 | cut -d'"' -f4)
 shot home / 430 800
+shot home-desktop / 1920 1080 1
+shot home-4k / 3840 2160 1
 shot channels /channels 430 900
 shot channel-new /channels/new 430 900
 shot channel-films /channels/5 430 1500
@@ -55,6 +58,19 @@ mkdir -p "$work/state/results"; echo '{"ok":true}' > "$work/state/results/$id.js
 shot applied "${loc#$url}" 430 700
 shot iptv /iptv 430 1100
 shot language /language 430 900
+printf 'VOLUME_START=40\nVOLUME_MAX=80\nDEVICE=1d57:ad03\nKEY_115=volume-up\nKEY_114=volume-down\nKEY_103=up\nKEY_108=down\nKEY_28=ok\nKEY_158=back\n' > "$work/remote-control.conf"
+shot controls /controls 430 2200
+printf '2a0212340000000002112233fe445566 02 40 00 00   enp0s3\n' > "$work/if_inet6"
+printf 'ROUTER=vodafone\nNAME=opa.dedyn.io\nDYNDNS=on\n' > "$work/ipv6.conf"
+printf '{"state":"ok","answer":"good"}' > "$work/dyndns-status.json"
+shot ipv6-vodafone /remote/ipv6 430 2500
+shot ipv6-desktop /remote/ipv6 1920 1080 1
+printf 'ROUTER=fritzbox\nNAME=dede-tv.abcd1234.myfritz.net\nDYNDNS=off\n' > "$work/ipv6.conf"
+shot ipv6-fritzbox /remote/ipv6 430 1700
+loc=$(curl -fs -b "$jar" -H "Origin: $url" --data "csrf=$csrf&action=channel-up" -o /dev/null -w '%{redirect_url}' "$url/controls/learn")
+id=$(echo "$loc" | grep -o '/apply/[0-9a-f]*' | cut -d/ -f3)
+echo '{"ok":true,"key":"KEY_PAGEUP","device_name":"G10S Air Mouse"}' > "$work/state/results/$id.json"
+shot control-learned "${loc#$url}" 430 700
 shot remote /remote 430 1900
 loc=$(curl -fs -b "$jar" -H "Origin: $url" --data "csrf=$csrf&name=Tablet&endpoint=haus.example.org" -o /dev/null -w '%{redirect_url}' "$url/remote/add")
 id=$(echo "$loc" | grep -o '/apply/[0-9a-f]*' | cut -d/ -f3)

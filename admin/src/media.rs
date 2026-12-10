@@ -7,6 +7,10 @@ use std::path::{Path, PathBuf};
 /// Same list as dede-virtual-sync (dede-tv-os).
 pub const EXTENSIONS: &[&str] = &["mp4", "mkv", "mov", "m4v", "webm", "avi", "ts"];
 pub const MAX_UPLOAD_BYTES: u64 = 32 * 1024 * 1024 * 1024;
+/// Play order of a channel's films, one name per line (dede-virtual-sync
+/// plays these first, in this order, then the rest by name).
+pub const ORDER_FILE: &str = ".dede-order";
+const MAX_ORDER: u64 = 64 * 1024;
 const MAX_PART_HEADER: usize = 4096;
 const MAX_FIELD: usize = 1024;
 
@@ -60,7 +64,71 @@ pub fn list(dir: &Path) -> io::Result<Vec<Film>> {
         }
     }
     films.sort_by(|a, b| a.name.cmp(&b.name));
+    let order = read_order(dir);
+    let rank = |name: &str| order.iter().position(|o| o == name).unwrap_or(usize::MAX);
+    films.sort_by_key(|f| rank(&f.name));
     Ok(films)
+}
+
+pub fn read_order(dir: &Path) -> Vec<String> {
+    let path = dir.join(ORDER_FILE);
+    match fs::symlink_metadata(&path) {
+        Ok(meta) if meta.is_file() && meta.len() <= MAX_ORDER => {}
+        _ => return Vec::new(),
+    }
+    fs::read_to_string(path)
+        .unwrap_or_default()
+        .lines()
+        .filter(|name| valid_film_name(name))
+        .map(str::to_string)
+        .collect()
+}
+
+pub fn write_order(dir: &Path, names: &[String]) -> io::Result<()> {
+    if names.iter().any(|n| !valid_film_name(n)) {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "name"));
+    }
+    let temp = dir.join(format!(".order-{}.tmp", crate::auth::random_token()));
+    let mut text = names.join("\n");
+    text.push('\n');
+    fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o640)
+        .open(&temp)
+        .and_then(|mut f| f.write_all(text.as_bytes()).and_then(|_| f.sync_all()))
+        .and_then(|_| fs::rename(&temp, dir.join(ORDER_FILE)))
+        .inspect_err(|_| {
+            let _ = fs::remove_file(&temp);
+        })
+}
+
+/// Move a film one place earlier (`up`) or later in the play order.
+pub fn move_film(dir: &Path, name: &str, up: bool) -> io::Result<()> {
+    let mut names: Vec<String> = list(dir)?.into_iter().map(|f| f.name).collect();
+    let at = names
+        .iter()
+        .position(|n| n == name)
+        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "film"))?;
+    let other = if up { at.checked_sub(1) } else { Some(at + 1) };
+    if let Some(other) = other.filter(|&o| o < names.len()) {
+        names.swap(at, other);
+        write_order(dir, &names)?;
+    }
+    Ok(())
+}
+
+/// Free and total bytes of the filesystem holding `dir`.
+pub fn space(dir: &Path) -> Option<(u64, u64)> {
+    use std::os::unix::ffi::OsStrExt;
+    let path = std::ffi::CString::new(dir.as_os_str().as_bytes()).ok()?;
+    let mut stat: libc::statvfs = unsafe { std::mem::zeroed() };
+    // SAFETY: valid C string and a zeroed statvfs owned by this frame.
+    if unsafe { libc::statvfs(path.as_ptr(), &mut stat) } != 0 {
+        return None;
+    }
+    let unit = stat.f_frsize;
+    Some((stat.f_bavail * unit, stat.f_blocks * unit))
 }
 
 pub fn delete(dir: &Path, name: &str) -> io::Result<()> {
@@ -82,6 +150,16 @@ pub enum UploadError {
     Exists,
     TooLarge,
     Io,
+    /// The receiving side refused the content (e.g. not a backup).
+    Invalid,
+}
+
+fn write_error(error: io::Error) -> UploadError {
+    if error.kind() == io::ErrorKind::InvalidData {
+        UploadError::Invalid
+    } else {
+        UploadError::Io
+    }
 }
 
 /// Boundary from `multipart/form-data; boundary=...`.
@@ -144,7 +222,7 @@ impl<R: Read> Stream<R> {
                 if written > max {
                     return Err(UploadError::TooLarge);
                 }
-                out.write_all(&self.buf[..i]).map_err(|_| UploadError::Io)?;
+                out.write_all(&self.buf[..i]).map_err(write_error)?;
                 self.buf.drain(..i + needle.len());
                 return Ok(written);
             }
@@ -155,7 +233,7 @@ impl<R: Read> Stream<R> {
                 if written > max {
                     return Err(UploadError::TooLarge);
                 }
-                out.write_all(&self.buf[..n]).map_err(|_| UploadError::Io)?;
+                out.write_all(&self.buf[..n]).map_err(write_error)?;
                 self.buf.drain(..n);
             }
             if !self.fill().map_err(|_| UploadError::Io)? {
@@ -278,6 +356,57 @@ pub fn receive(
         return Err(UploadError::Forbidden);
     }
     Ok(stored)
+}
+
+/// One file part `field` of a multipart body, streamed into `sink`; the
+/// csrf field must come first.
+pub fn receive_part(
+    body: impl Read,
+    boundary: &str,
+    csrf: &str,
+    field: &str,
+    sink: &mut impl Write,
+) -> Result<(), UploadError> {
+    let mut stream = Stream {
+        inner: body,
+        buf: Vec::new(),
+        read_total: 0,
+    };
+    let delimiter = format!("\r\n--{boundary}");
+    stream.until(format!("--{boundary}").as_bytes(), 1024)?;
+    let (mut csrf_ok, mut received) = (false, false);
+    loop {
+        let after = stream.until(b"\r\n", 2)?;
+        if after == b"--" {
+            break;
+        }
+        if !after.is_empty() {
+            return Err(UploadError::BadRequest);
+        }
+        let headers = stream.until(b"\r\n\r\n", MAX_PART_HEADER)?;
+        let headers = String::from_utf8(headers).map_err(|_| UploadError::BadRequest)?;
+        let (name, filename) = disposition(&headers).ok_or(UploadError::BadRequest)?;
+        if name == "csrf" && filename.is_none() {
+            let value = stream.until(delimiter.as_bytes(), MAX_FIELD)?;
+            csrf_ok = crate::auth::constant_time_eq(&value, csrf.as_bytes());
+            if !csrf_ok {
+                return Err(UploadError::Forbidden);
+            }
+        } else if name == field && filename.is_some() && !received {
+            if !csrf_ok {
+                return Err(UploadError::Forbidden);
+            }
+            stream.copy_until(delimiter.as_bytes(), sink, 2 * MAX_UPLOAD_BYTES)?;
+            received = true;
+        } else {
+            stream.until(delimiter.as_bytes(), MAX_FIELD)?;
+        }
+    }
+    match (csrf_ok, received) {
+        (false, _) => Err(UploadError::Forbidden),
+        (true, false) => Err(UploadError::BadRequest),
+        (true, true) => Ok(()),
+    }
 }
 
 #[cfg(test)]
@@ -434,6 +563,30 @@ mod tests {
         assert!(delete(&dir, "../a.mp4").is_err());
         delete(&dir, "a.mp4").unwrap();
         assert!(!dir.join("a.mp4").exists());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn play_order_and_moves() {
+        let dir = tempdir();
+        for name in ["a.mp4", "b.mp4", "c.mkv"] {
+            fs::write(dir.join(name), b"x").unwrap();
+        }
+        let names = |dir: &Path| -> Vec<String> {
+            list(dir).unwrap().into_iter().map(|f| f.name).collect()
+        };
+        assert_eq!(names(&dir), ["a.mp4", "b.mp4", "c.mkv"]);
+        move_film(&dir, "c.mkv", true).unwrap();
+        assert_eq!(names(&dir), ["a.mp4", "c.mkv", "b.mp4"]);
+        move_film(&dir, "a.mp4", true).unwrap(); // already first
+        move_film(&dir, "a.mp4", false).unwrap();
+        assert_eq!(names(&dir), ["c.mkv", "a.mp4", "b.mp4"]);
+        // New films come after the ordered ones; unknown or bad lines are ignored.
+        fs::write(dir.join("0.mp4"), b"x").unwrap();
+        fs::write(dir.join(ORDER_FILE), "b.mp4\n../x.mp4\ngone.mp4\n").unwrap();
+        assert_eq!(names(&dir), ["b.mp4", "0.mp4", "a.mp4", "c.mkv"]);
+        assert!(move_film(&dir, "missing.mp4", true).is_err());
+        assert!(space(&dir).is_some_and(|(free, total)| free <= total && total > 0));
         fs::remove_dir_all(dir).unwrap();
     }
 }

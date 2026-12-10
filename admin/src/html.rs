@@ -42,25 +42,41 @@ fn notice(lang: Lang, notice: Option<Notice>) -> String {
 
 fn page(lang: Lang, title: Text, header_extra: &str, body: &str) -> String {
     format!(
-        r#"<!DOCTYPE html>
+        r##"<!DOCTYPE html>
 <html lang="{lang}">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>{title} – Dede TV</title>
+<meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-<header><strong><b>Dede</b> TV</strong>{header_extra}</header>
+<header><strong>{logo}<span><b>Dede</b> TV</span></strong>{header_extra}</header>
 <main>
 {body}
 </main>
 </body>
 </html>
-"#,
+"##,
         lang = lang.code(),
         title = escape(t(lang, title)),
+        logo = logo("logo"),
     )
+}
+
+/// The lion, inline so it takes the text colour (`currentColor`).
+fn logo(class: &str) -> String {
+    const LOGO: &str = include_str!("../static/logo.svg");
+    LOGO.trim()
+        .replacen(
+            "<svg ",
+            &format!(r#"<svg class="{class}" aria-hidden="true" "#),
+            1,
+        )
+        .replacen(r#" role="img" aria-label="Dede TV""#, "", 1)
 }
 
 fn hidden(name: &str, value: &str) -> String {
@@ -73,7 +89,8 @@ fn hidden(name: &str, value: &str) -> String {
 
 pub fn setup(lang: Lang, form_token: &str, message: Option<Notice>) -> String {
     let body = format!(
-        r#"<h1>{title}</h1>
+        r#"{logo}
+<h1 class="center">{title}</h1>
 <p>{intro}</p>
 {notice}
 <form method="post" action="/setup">
@@ -87,6 +104,7 @@ pub fn setup(lang: Lang, form_token: &str, message: Option<Notice>) -> String {
 <input id="repeat" name="repeat" type="password" autocomplete="new-password" minlength="10" required>
 <button type="submit">{save}</button>
 </form>"#,
+        logo = logo("logo large"),
         title = escape(t(lang, Text::SetupTitle)),
         intro = escape(t(lang, Text::SetupIntro)),
         notice = notice(lang, message),
@@ -102,7 +120,8 @@ pub fn setup(lang: Lang, form_token: &str, message: Option<Notice>) -> String {
 
 pub fn login(lang: Lang, form_token: &str, message: Option<Notice>) -> String {
     let body = format!(
-        r#"<h1>{title}</h1>
+        r#"{logo}
+<h1 class="center">{title}</h1>
 {notice}
 <form method="post" action="/login">
 {token}
@@ -110,6 +129,7 @@ pub fn login(lang: Lang, form_token: &str, message: Option<Notice>) -> String {
 <input id="password" name="password" type="password" autocomplete="current-password" required autofocus>
 <button type="submit">{login}</button>
 </form>"#,
+        logo = logo("logo large"),
         title = escape(t(lang, Text::LoginTitle)),
         notice = notice(lang, message),
         token = hidden("form", form_token),
@@ -149,12 +169,22 @@ pub fn channels(
     lang: Lang,
     csrf: &str,
     list: &[crate::channels::Channel],
+    films: &[usize],
     message: Option<Notice>,
 ) -> String {
     let mut rows = String::new();
-    for c in list {
+    for (i, c) in list.iter().enumerate() {
+        let count = films
+            .get(i)
+            .map(|n| {
+                format!(
+                    r#"<span class="size">{n} {}</span>"#,
+                    escape(t(lang, Text::FilmCount))
+                )
+            })
+            .unwrap_or_default();
         rows.push_str(&format!(
-            r#"<a class="row" href="/channels/{n}"><span class="num">{n:02}</span><span>{name}</span></a>"#,
+            r#"<a class="row" href="/channels/{n}"><span class="num">{n:02}</span><span>{name}</span>{count}</a>"#,
             n = c.number,
             name = escape(&c.name)
         ));
@@ -211,64 +241,131 @@ pub fn new_channel(
     page(lang, Text::NewChannel, &logout_form(lang, csrf), &body)
 }
 
+fn gigabytes(bytes: u64) -> String {
+    if bytes < 1_000_000_000 {
+        format!("{} MB", bytes.div_ceil(1_000_000))
+    } else {
+        format!("{:.1} GB", bytes as f64 / 1e9)
+    }
+}
+
 pub fn channel(
     lang: Lang,
     csrf: &str,
     channel: &crate::channels::Channel,
     films: &[crate::media::Film],
+    space: Option<(u64, u64)>,
     message: Option<Notice>,
 ) -> String {
     let base = format!("/channels/{}", channel.number);
+    let mover = |film: &str, to: &str, label: Text, arrow: &str, disabled: bool| {
+        format!(
+            r#"<form method="post" action="{base}/films/move">{}{}{}<button class="round" type="submit" aria-label="{l}" title="{l}"{}>{arrow}</button></form>"#,
+            hidden("csrf", csrf),
+            hidden("film", film),
+            hidden("to", to),
+            if disabled { " disabled" } else { "" },
+            base = escape(&base),
+            l = escape(t(lang, label)),
+        )
+    };
     let mut rows = String::new();
-    for film in films {
-        rows.push_str(&format!(
-            r#"<div class="row film"><span>{name}</span><span class="size">{mb} MB</span>{delete}</div>"#,
+    for (i, film) in films.iter().enumerate() {
+        let _ = write!(
+            rows,
+            r#"<div class="row film"><span class="num">{pos}</span><span class="title">{name}<span class="size">{mb} MB</span></span><span class="actions">{up}{down}{delete}</span></div>"#,
+            pos = i + 1,
             name = escape(&film.name),
             mb = film.bytes.div_ceil(1024 * 1024),
-            delete = post_button(&format!("{base}/films/delete"), csrf, &[("film", &film.name)], t(lang, Text::Delete), "link"),
-        ));
+            up = mover(&film.name, "up", Text::MoveUp, "↑", i == 0),
+            down = mover(
+                &film.name,
+                "down",
+                Text::MoveDown,
+                "↓",
+                i + 1 == films.len()
+            ),
+            delete = post_button(
+                &format!("{base}/films/delete"),
+                csrf,
+                &[("film", &film.name)],
+                t(lang, Text::Delete),
+                "link"
+            ),
+        );
     }
     if rows.is_empty() {
-        rows = format!("<p>{}</p>", escape(t(lang, Text::NoFilms)));
+        rows = format!(r#"<p class="empty">{}</p>"#, escape(t(lang, Text::NoFilms)));
     }
+    let free = space
+        .map(|(free, total)| {
+            format!(
+                r#"<p class="hint">{} <b>{}</b> {} {}</p>"#,
+                escape(t(lang, Text::FreeSpace)),
+                gigabytes(free),
+                escape(t(lang, Text::Of)),
+                gigabytes(total)
+            )
+        })
+        .unwrap_or_default();
     let body = format!(
         r#"<p><a href="/channels">← {back}</a></p>
 <h1><span class="num">{n:02}</span> {name}</h1>
 {notice}
 <h2>{films_title}</h2>
-<div class="rows">{rows}</div>
+<div class="rows films">{rows}</div>
 <h2>{upload_title}</h2>
-<form method="post" action="{base}/upload" enctype="multipart/form-data">
+<form id="upload" method="post" action="{base}/upload" enctype="multipart/form-data" data-done="{all_done}" data-waiting="{waiting}" data-ok="{one_done}" data-skipped="{skipped}" data-exists="{exists}" data-bad-name="{bad_name}" data-failed="{failed}" data-needs-install="{needs_install}">
 {token}
-<input type="file" name="film" accept="video/*,.mkv,.ts" multiple required>
+<label class="drop"><span class="drop-title">{drop_title}</span><span class="drop-or">{drop_or}</span>
+<input type="file" name="film" accept="video/*,.mkv,.ts,.m4v,.webm,.avi,.mov" multiple required></label>
+<label class="link folder" hidden>{folder}<input type="file" webkitdirectory multiple></label>
+<ol class="queue" hidden></ol>
 <p class="hint">{upload_hint}</p>
+{free}
 <button type="submit">{upload}</button>
 </form>
 <h2>{send_title}</h2>
 <p>{send_hint}</p>
-{send}
+<form id="send" method="post" action="/apply">{token}{send_back}<button type="submit">{send_title}</button></form>
+<h2>{edit_title}</h2>
+<form method="post" action="{base}/edit">{token}
+<label for="name">{name_label}</label><input id="name" name="name" value="{name}" maxlength="92" required>
+<label for="number">{number_label}</label><input id="number" name="number" value="{n}" inputmode="numeric" pattern="[0-9]{{1,4}}" required>
+<button type="submit">{save}</button>
+</form>
 <h2>{delete_title}</h2>
 <p>{delete_hint}</p>
-{delete}"#,
-        back = escape(t(lang, Text::Back)),
+{delete}
+<script src="/channels.js" defer></script>"#,
+        back = escape(t(lang, Text::ChannelsTitle)),
         n = channel.number,
         name = escape(&channel.name),
         notice = notice(lang, message),
-        films_title = escape(t(lang, Text::Films)),
+        films_title = escape(t(lang, Text::FilmsInOrder)),
         upload_title = escape(t(lang, Text::UploadFilms)),
         base = escape(&base),
         token = hidden("csrf", csrf),
+        all_done = escape(t(lang, Text::UploadAllDone)),
+        waiting = escape(t(lang, Text::UploadWaiting)),
+        one_done = escape(t(lang, Text::UploadDoneOne)),
+        skipped = escape(t(lang, Text::UploadSkipped)),
+        exists = escape(t(lang, Text::UploadExists)),
+        bad_name = escape(t(lang, Text::UploadBadName)),
+        failed = escape(t(lang, Text::UploadFailed)),
+        needs_install = escape(t(lang, Text::UploadNeedsInstall)),
+        drop_title = escape(t(lang, Text::DropTitle)),
+        drop_or = escape(t(lang, Text::DropOr)),
+        folder = escape(t(lang, Text::PickFolder)),
         upload_hint = escape(t(lang, Text::UploadHint)),
         upload = escape(t(lang, Text::Upload)),
         send_title = escape(t(lang, Text::SendToTv)),
         send_hint = escape(t(lang, Text::SendToTvHint)),
-        send = post_button(
-            "/apply",
-            csrf,
-            &[("back", &base)],
-            t(lang, Text::SendToTv),
-            ""
-        ),
+        send_back = hidden("back", &base),
+        edit_title = escape(t(lang, Text::EditChannel)),
+        name_label = escape(t(lang, Text::ChannelName)),
+        number_label = escape(t(lang, Text::ChannelNumber)),
+        save = escape(t(lang, Text::Save)),
         delete_title = escape(t(lang, Text::DeleteChannel)),
         delete_hint = escape(t(lang, Text::DeleteChannelHint)),
         delete = post_button(
@@ -362,6 +459,13 @@ pub fn applying(lang: Lang, csrf: &str, state: ApplyState, back: &str) -> String
                 escape(t(lang, Text::Applied))
             ),
         ),
+        ApplyState::Failed(code) if code == "no-key" => (
+            "",
+            format!(
+                r#"<p class="msg" role="alert">{}</p>"#,
+                escape(t(lang, Text::CtlNoKey))
+            ),
+        ),
         ApplyState::Failed(code) => (
             "",
             format!(
@@ -381,6 +485,125 @@ pub fn applying(lang: Lang, csrf: &str, state: ApplyState, back: &str) -> String
 }
 
 /// `home` is the address this page was opened with in the home network.
+pub fn ipv6(lang: Lang, csrf: &str, state: &crate::ipv6::State, message: Option<Notice>) -> String {
+    use crate::ipv6::Router;
+    let address = match state.address {
+        Some(a) => format!(
+            "<p>{} <strong>{}</strong></p>",
+            escape(t(lang, Text::V6Address)),
+            a
+        ),
+        None => format!(
+            r#"<p class="msg" role="alert">{}</p>"#,
+            escape(t(lang, Text::V6NoAddress))
+        ),
+    };
+    let radio = |router: Router, label: &str| {
+        format!(
+            r#"<label class="choice"><input type="radio" name="router" value="{key}"{checked}> {label}</label>"#,
+            key = router.key(),
+            checked = if state.router == router {
+                " checked"
+            } else {
+                ""
+            },
+            label = escape(label)
+        )
+    };
+    let steps: &[Text] = match state.router {
+        Router::Vodafone => &[Text::V6Vf1, Text::V6Vf2, Text::V6Vf3, Text::V6Vf4],
+        Router::Fritzbox => &[Text::V6Fb1, Text::V6Fb2, Text::V6Fb3, Text::V6Fb4],
+    };
+    let mut guide = String::from("<ol>");
+    for step in steps {
+        let _ = write!(guide, "<li>{}</li>", escape(t(lang, *step)));
+    }
+    guide.push_str("</ol>");
+    if state.router == Router::Vodafone {
+        let _ = write!(
+            guide,
+            r#"<p class="msg">{}</p>"#,
+            escape(t(lang, Text::V6VfWarn))
+        );
+    }
+    let dyndns_status = match &state.dyndns_state {
+        _ if !state.dyndns => String::new(),
+        Some((kind, answer)) => {
+            let text = match kind.as_str() {
+                "ok" => Text::V6DynOk,
+                "no-ipv6" => Text::V6DynNoIpv6,
+                _ => Text::V6DynFailed,
+            };
+            format!(
+                "<p>{} <strong>{}</strong>{}</p>",
+                escape(t(lang, Text::V6DynStatus)),
+                escape(t(lang, text)),
+                if answer.is_empty() {
+                    String::new()
+                } else {
+                    format!(" ({})", escape(answer))
+                }
+            )
+        }
+        None => format!(
+            "<p>{} {}</p>",
+            escape(t(lang, Text::V6DynStatus)),
+            escape(t(lang, Text::V6DynPending))
+        ),
+    };
+    let dyndns_off = if state.dyndns {
+        post_button(
+            "/remote/ipv6/dyndns-off",
+            csrf,
+            &[],
+            t(lang, Text::V6DynOff),
+            "danger",
+        )
+    } else {
+        String::new()
+    };
+    let body = format!(
+        r#"<p><a href="/remote">← {back}</a></p>
+<h1>{title}</h1>
+{notice}<p>{intro}</p>
+{address}
+<form method="post" action="/remote/ipv6">{csrf}
+<fieldset><legend>{router}</legend>{vodafone}{fritzbox}</fieldset>
+<label for="name">{name_label}</label>
+<input id="name" name="name" maxlength="253" autocomplete="off" inputmode="url" value="{name}">
+<p class="hint">{name_hint}</p>
+<button type="submit">{save}</button></form>
+<h2>{guide_title}</h2>
+{guide}
+<h2>{dyn_title}</h2>
+<p>{dyn_hint}</p>
+<p><code>https://NAME.dedyn.io:TOKEN@update.dedyn.io/?myipv6=&lt;ipv6&gt;&amp;myipv4=preserve</code></p>
+{dyndns_status}
+<form method="post" action="/remote/ipv6/dyndns">{csrf}
+<label for="url">{url_label}</label>
+<input id="url" name="url" type="password" maxlength="512" autocomplete="off" required>
+<button type="submit">{save}</button></form>
+{dyndns_off}"#,
+        back = escape(t(lang, Text::Back)),
+        title = escape(t(lang, Text::V6Title)),
+        notice = notice(lang, message),
+        intro = escape(t(lang, Text::V6Intro)),
+        csrf = hidden("csrf", csrf),
+        router = escape(t(lang, Text::V6Router)),
+        vodafone = radio(Router::Vodafone, "Vodafone Station"),
+        fritzbox = radio(Router::Fritzbox, "FRITZ!Box"),
+        name_label = escape(t(lang, Text::V6Name)),
+        name = escape(state.name.as_deref().unwrap_or("")),
+        name_hint = escape(t(lang, Text::V6NameHint)),
+        save = escape(t(lang, Text::CtlSave)),
+        guide_title = escape(t(lang, Text::V6GuideTitle)),
+        dyn_title = escape(t(lang, Text::V6DynTitle)),
+        dyn_hint = escape(t(lang, Text::V6DynHint)),
+        url_label = escape(t(lang, Text::V6DynUrl)),
+    );
+    page(lang, Text::V6Title, &logout_form(lang, csrf), &body)
+}
+
 pub fn remote(
     lang: Lang,
     csrf: &str,
@@ -451,6 +674,7 @@ pub fn remote(
 {ts_state}{ts_actions}
 <h2>WireGuard</h2>
 <p>{away} <strong>http://10.77.0.1:8080</strong></p>
+<p><a class="row" href="/remote/ipv6">{ipv6_link}</a></p>
 <h2>{devices}</h2>
 <div class="rows">{rows}</div>
 <h2>{add_title}</h2>
@@ -468,6 +692,7 @@ pub fn remote(
         notice = notice(lang, message),
         intro = escape(t(lang, Text::RemoteIntro)),
         ts_intro = escape(t(lang, Text::TsIntro)),
+        ipv6_link = escape(t(lang, Text::V6Link)),
         away = escape(t(lang, Text::RemoteAway)),
         devices = escape(t(lang, Text::WgDevices)),
         add_title = escape(t(lang, Text::WgAddTitle)),
@@ -524,7 +749,100 @@ pub fn wireguard_peer(lang: Lang, csrf: &str, id: &str, config: &str) -> String 
     page(lang, Text::WgPeerTitle, &logout_form(lang, csrf), &body)
 }
 
-pub fn system(lang: Lang, csrf: &str, message: Option<Notice>) -> String {
+fn hours_minutes(lang: Lang, seconds: u64) -> String {
+    let minutes = seconds.div_ceil(60);
+    format!(
+        "{} {} {} {}",
+        minutes / 60,
+        t(lang, Text::DiagHours),
+        minutes % 60,
+        t(lang, Text::DiagMinutes)
+    )
+}
+
+pub fn devmode_banner(lang: Lang, left: u64) -> String {
+    format!(
+        r#"<p class="devmode"><a href="/system#devmode">{} {}</a></p>
+"#,
+        escape(t(lang, Text::DevActive)),
+        escape(&hours_minutes(lang, left))
+    )
+}
+
+/// Developer mode on the system page: on with the password, or how to
+/// sign in and off while it runs.
+fn devmode_section(lang: Lang, csrf: &str, devmode: Option<(u64, String)>) -> String {
+    let state = match devmode {
+        Some((left, host)) => format!(
+            r#"<p class="msg warn" role="status">{active} {left}</p>
+<p>{ssh}</p>
+<pre class="config">ssh -i dede-tv-dev.key root@{host}</pre>
+{off}"#,
+            active = escape(t(lang, Text::DevActive)),
+            left = escape(&hours_minutes(lang, left)),
+            ssh = escape(t(lang, Text::DevSsh)),
+            host = escape(&host),
+            off = post_button("/system/devmode/off", csrf, &[], t(lang, Text::DevOff), ""),
+        ),
+        None => format!(
+            r#"<form method="post" action="/system/devmode/on">{token}
+<label for="dev-password">{password}</label>
+<input id="dev-password" name="password" type="password" autocomplete="current-password" required>
+<button class="danger" type="submit">{on}</button>
+</form>"#,
+            token = hidden("csrf", csrf),
+            password = escape(t(lang, Text::DevPassword)),
+            on = escape(t(lang, Text::DevOn)),
+        ),
+    };
+    format!(
+        r#"<h2 id="devmode">{title}</h2>
+<p>{hint}</p>
+{state}"#,
+        title = escape(t(lang, Text::DevTitle)),
+        hint = escape(t(lang, Text::DevHint)),
+    )
+}
+
+/// The new developer key, downloadable once.
+pub fn devmode_key(lang: Lang, csrf: &str, id: &str) -> String {
+    let body = format!(
+        r#"<h1>{title}</h1>
+<p class="msg ok" role="status">{done}</p>
+<p>{hint}</p>
+{download}
+<p><a href="/system">← {back}</a></p>"#,
+        title = escape(t(lang, Text::DevKeyTitle)),
+        done = escape(t(lang, Text::DevOnDone)),
+        hint = escape(t(lang, Text::DevKeyHint)),
+        download = post_button(
+            &format!("/system/devmode/key/{id}"),
+            csrf,
+            &[],
+            t(lang, Text::DevKeyDownload),
+            ""
+        ),
+        back = escape(t(lang, Text::Back)),
+    );
+    page(lang, Text::DevKeyTitle, &logout_form(lang, csrf), &body)
+}
+
+pub fn system(
+    lang: Lang,
+    csrf: &str,
+    film_bytes: u64,
+    measured: bool,
+    devmode: Option<(u64, String)>,
+    message: Option<Notice>,
+) -> String {
+    let download = if measured {
+        format!(
+            r#"<p><a class="row" href="/system/measure.txt">{}</a></p>"#,
+            escape(t(lang, Text::MeasureDownload))
+        )
+    } else {
+        String::new()
+    };
     let body = format!(
         r#"<p><a href="/">← {back}</a></p>
 <h1>{title}</h1>
@@ -532,14 +850,30 @@ pub fn system(lang: Lang, csrf: &str, message: Option<Notice>) -> String {
 <h2>{diag_title}</h2>
 <p>{diag_hint}</p>
 {diag}
+<h2>{measure_title}</h2>
+<p>{measure_hint}</p>
+{measure}{download}
 <h2>{restart}</h2>
 <p>{restart_hint}</p>
 {restart_button}
+<h2>{backup_title}</h2>
+<p>{backup_hint}</p>
+<form method="get" action="/system/backup">
+<label class="choice"><input type="checkbox" name="films" value="1"> {with_films} ({film_size})</label>
+<button type="submit">{backup_download}</button>
+</form>
+<h2>{restore_title}</h2>
+<p>{restore_hint}</p>
+<form method="post" action="/system/restore" enctype="multipart/form-data">{token}
+<input type="file" name="backup" accept=".tar,application/x-tar" required>
+<button type="submit">{restore_upload}</button>
+</form>
 <h2>{install}</h2>
 <p><a class="row" href="/install">{install}</a></p>
 <h2>{reboot}</h2>
 <p>{reboot_hint}</p>
-{reboot_button}"#,
+{reboot_button}
+{devmode}"#,
         back = escape(t(lang, Text::Back)),
         title = escape(t(lang, Text::SystemTitle)),
         notice = notice(lang, message),
@@ -547,6 +881,15 @@ pub fn system(lang: Lang, csrf: &str, message: Option<Notice>) -> String {
         diag_title = escape(t(lang, Text::DiagTitle)),
         diag_hint = escape(t(lang, Text::DiagHint)),
         diag = post_button("/system/diagnostics", csrf, &[], t(lang, Text::DiagRun), ""),
+        measure_title = escape(t(lang, Text::MeasureTitle)),
+        measure_hint = escape(t(lang, Text::MeasureHint)),
+        measure = post_button(
+            "/system/measure",
+            csrf,
+            &[],
+            t(lang, Text::MeasureRun),
+            "link wide"
+        ),
         restart = escape(t(lang, Text::RestartTv)),
         restart_hint = escape(t(lang, Text::RestartTvHint)),
         restart_button = post_button(
@@ -557,11 +900,110 @@ pub fn system(lang: Lang, csrf: &str, message: Option<Notice>) -> String {
             ""
         ),
         reboot = escape(t(lang, Text::Reboot)),
+        backup_title = escape(t(lang, Text::BackupTitle)),
+        backup_hint = escape(t(lang, Text::BackupHint)),
+        with_films = escape(t(lang, Text::BackupWithFilms)),
+        film_size = gigabytes(film_bytes),
+        backup_download = escape(t(lang, Text::BackupDownload)),
+        restore_title = escape(t(lang, Text::RestoreTitle)),
+        restore_hint = escape(t(lang, Text::RestoreHint)),
+        token = hidden("csrf", csrf),
+        restore_upload = escape(t(lang, Text::RestoreUpload)),
         install = escape(t(lang, Text::InstTitle)),
         reboot_hint = escape(t(lang, Text::RebootHint)),
         reboot_button = post_button("/system/reboot", csrf, &[], t(lang, Text::Reboot), "danger"),
+        devmode = devmode_section(lang, csrf, devmode),
     );
     page(lang, Text::SystemTitle, &logout_form(lang, csrf), &body)
+}
+
+/// What a staged backup would change, with confirm and cancel.
+pub fn restore_preview(
+    lang: Lang,
+    csrf: &str,
+    token: &str,
+    settings: &crate::backup::Settings,
+    films: (usize, u64),
+) -> String {
+    let none = || format!("<em>{}</em>", escape(t(lang, Text::RestoreNone)));
+    let language = settings
+        .language
+        .as_deref()
+        .and_then(Lang::parse)
+        .map_or_else(none, |l| escape(l.native_name()));
+    let channels = if settings.channels.is_empty() {
+        none()
+    } else {
+        settings
+            .channels
+            .iter()
+            .map(|c| format!("{:02} {}", c.number, escape(&c.name)))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    let iptv = settings.iptv.as_ref().map_or_else(none, |(m3u, _)| {
+        let host = m3u
+            .split("://")
+            .nth(1)
+            .unwrap_or("")
+            .split(['/', '?', '#'])
+            .next()
+            .unwrap_or("");
+        escape(host.rsplit('@').next().unwrap_or(""))
+    });
+    let (keys, volume) = settings.remote.as_ref().map_or_else(
+        || (none(), none()),
+        |r| (r.keys.len().to_string(), format!("{} / {}", r.start, r.max)),
+    );
+    let router = settings.ipv6.as_ref().map_or_else(none, |(router, name)| {
+        let label = if router == "fritzbox" {
+            "FRITZ!Box"
+        } else {
+            "Vodafone Station"
+        };
+        if name.is_empty() {
+            label.to_string()
+        } else {
+            format!("{label} ({})", escape(name))
+        }
+    });
+    let mut rows = String::new();
+    for (label, value) in [
+        (Text::RestoreLanguage, language),
+        (Text::RestoreChannels, channels),
+        (Text::Films, format!("{} ({})", films.0, gigabytes(films.1))),
+        (Text::RestoreIptv, iptv),
+        (Text::RestoreKeys, keys),
+        (Text::RestoreVolume, volume),
+        (Text::RestoreRouter, router),
+    ] {
+        let _ = write!(
+            rows,
+            r#"<div class="row film"><span>{}</span><span class="size">{value}</span></div>"#,
+            escape(t(lang, label))
+        );
+    }
+    let body = format!(
+        r#"<p><a href="/system">← {back}</a></p>
+<h1>{title}</h1>
+<div class="rows">{rows}</div>
+<p class="msg">{replaces}</p>
+{apply}
+<form method="post" action="/system/restore/{token}/cancel">{csrf}<button class="link wide" type="submit">{cancel}</button></form>"#,
+        back = escape(t(lang, Text::SystemTitle)),
+        title = escape(t(lang, Text::RestorePreview)),
+        replaces = escape(t(lang, Text::RestoreReplaces)),
+        apply = post_button(
+            &format!("/system/restore/{token}"),
+            csrf,
+            &[],
+            t(lang, Text::RestoreApply),
+            ""
+        ),
+        csrf = hidden("csrf", csrf),
+        cancel = escape(t(lang, Text::RestoreCancel)),
+    );
+    page(lang, Text::RestoreTitle, &logout_form(lang, csrf), &body)
 }
 
 /// The root helper's report; only known fields are shown.
@@ -840,7 +1282,7 @@ pub fn install(
                 }
                 format!(
                     r#"{failed}<form method="post" action="/install">{token}
-<p>{choose}</p>{options}
+<p>{choose}</p><div>{options}</div>
 <label class="choice"><input type="checkbox" name="confirm" value="1" required> {confirm}</label>
 <button type="submit" class="danger">{start}</button></form>"#,
                     token = hidden("csrf", csrf),
@@ -869,6 +1311,259 @@ pub fn install(
     page(lang, Text::InstTitle, &logout_form(lang, csrf), &body)
 }
 
+fn action_label(lang: Lang, action: &str) -> String {
+    if let Some(digit) = action.strip_prefix("digit-") {
+        return format!("{} {digit}", t(lang, Text::CtlDigit));
+    }
+    let text = match action {
+        "volume-up" => Text::CtlVolUp,
+        "volume-down" => Text::CtlVolDown,
+        "mute" => Text::CtlMute,
+        "channel-up" => Text::CtlChUp,
+        "channel-down" => Text::CtlChDown,
+        "up" => Text::CtlUp,
+        "down" => Text::CtlDown,
+        "left" => Text::CtlLeft,
+        "right" => Text::CtlRight,
+        "ok" => Text::CtlOk,
+        _ => Text::CtlBack,
+    };
+    t(lang, text).to_string()
+}
+
+/// Sound output choice: automatic, each HDMI/DisplayPort output, built-in.
+fn audio_section(lang: Lang, csrf: &str, outputs: &[crate::audio::Output], chosen: &str) -> String {
+    let option = |value: &str, label: String| {
+        format!(
+            r#"<label class="choice"><input type="radio" name="output" value="{}"{}> {}</label>"#,
+            escape(value),
+            if value == chosen { " checked" } else { "" },
+            escape(&label)
+        )
+    };
+    let mut options = option("auto", t(lang, Text::AudioAuto).to_string());
+    for (number, output) in outputs.iter().enumerate() {
+        let label = match &output.name {
+            Some(name) if !name.is_empty() => {
+                format!(
+                    "{}: {} ({} {})",
+                    t(lang, Text::AudioTv),
+                    name,
+                    t(lang, Text::AudioOutput),
+                    number + 1
+                )
+            }
+            Some(_) => format!(
+                "{} ({} {})",
+                t(lang, Text::AudioTv),
+                t(lang, Text::AudioOutput),
+                number + 1
+            ),
+            None => format!(
+                "{} {} – {}",
+                t(lang, Text::AudioOutput),
+                number + 1,
+                t(lang, Text::AudioNotConnected)
+            ),
+        };
+        options.push_str(&option(&output.key, label));
+    }
+    options.push_str(&option(
+        "internal",
+        t(lang, Text::AudioInternal).to_string(),
+    ));
+    format!(
+        r#"<h2>{title}</h2>
+<p>{hint}</p>
+<form method="post" action="/controls/audio">{token}
+{options}
+<button type="submit">{save}</button></form>
+{test}"#,
+        title = escape(t(lang, Text::AudioTitle)),
+        hint = escape(t(lang, Text::AudioHint)),
+        token = hidden("csrf", csrf),
+        save = escape(t(lang, Text::CtlSave)),
+        test = post_button(
+            "/controls/audio/test",
+            csrf,
+            &[],
+            t(lang, Text::AudioTest),
+            "link wide"
+        ),
+    )
+}
+
+pub fn controls(
+    lang: Lang,
+    csrf: &str,
+    state: &crate::controls::State,
+    audio: (&[crate::audio::Output], &str),
+    message: Option<Notice>,
+) -> String {
+    let mut rows = String::new();
+    for action in crate::controls::ACTIONS {
+        let assigned = state.keys.get(*action);
+        let key = assigned
+            .map(|code| escape(&crate::controls::key_name(*code)))
+            .unwrap_or_else(|| format!("<em>{}</em>", escape(t(lang, Text::CtlNone))));
+        let clear = if assigned.is_some() {
+            post_button(
+                "/controls/clear",
+                csrf,
+                &[("action", action)],
+                t(lang, Text::CtlClear),
+                "link",
+            )
+        } else {
+            String::new()
+        };
+        let _ = write!(
+            rows,
+            "<tr><td>{}</td><td>{}</td><td>{}{}</td></tr>",
+            escape(&action_label(lang, action)),
+            key,
+            post_button(
+                "/controls/learn",
+                csrf,
+                &[("action", action)],
+                t(lang, Text::CtlLearn),
+                ""
+            ),
+            clear
+        );
+    }
+    let remote = state
+        .device
+        .as_deref()
+        .map(|d| format!("<p>{} {}</p>", escape(t(lang, Text::CtlRemote)), escape(d)))
+        .unwrap_or_default();
+    let body = format!(
+        r#"<p><a href="/">← {back}</a></p>
+<h1>{title}</h1>
+{notice}<p>{intro}</p>
+<h2>{volume}</h2>
+<p>{volume_hint}</p>
+<form method="post" action="/controls/volume">{csrf}
+<label>{start_label}<input type="number" name="start" min="0" max="100" value="{start}" required></label>
+<label>{max_label}<input type="number" name="max" min="10" max="100" value="{max}" required></label>
+<button type="submit">{save}</button></form>
+{audio}
+<h2>{keys}</h2>
+<p>{learn_hint}</p>
+{remote}<table class="keys">{rows}</table>
+{clear_all}"#,
+        back = escape(t(lang, Text::Back)),
+        title = escape(t(lang, Text::CtlTitle)),
+        notice = notice(lang, message),
+        intro = escape(t(lang, Text::CtlIntro)),
+        volume = escape(t(lang, Text::CtlVolumeTitle)),
+        volume_hint = escape(t(lang, Text::CtlVolumeHint)),
+        csrf = hidden("csrf", csrf),
+        start_label = escape(t(lang, Text::CtlStart)),
+        start = state.start,
+        max_label = escape(t(lang, Text::CtlMax)),
+        max = state.max,
+        save = escape(t(lang, Text::CtlSave)),
+        audio = audio_section(lang, csrf, audio.0, audio.1),
+        keys = escape(t(lang, Text::CtlKeysTitle)),
+        learn_hint = escape(t(lang, Text::CtlLearnHint)),
+        clear_all = if state.keys.is_empty() {
+            String::new()
+        } else {
+            post_button(
+                "/controls/clear-all",
+                csrf,
+                &[],
+                t(lang, Text::CtlClearAll),
+                "danger",
+            )
+        },
+    );
+    page(lang, Text::CtlTitle, &logout_form(lang, csrf), &body)
+}
+
+pub fn control_learned(lang: Lang, csrf: &str, key: &str, device: &str) -> String {
+    let body = format!(
+        r#"<h1>{title}</h1><p class="msg ok" role="status">{learned} {key}{device}</p><p><a class="button" href="/controls">{back}</a></p>"#,
+        title = escape(t(lang, Text::CtlTitle)),
+        learned = escape(t(lang, Text::CtlLearned)),
+        key = escape(key),
+        device = if device.is_empty() {
+            String::new()
+        } else {
+            format!(" ({})", escape(device))
+        },
+        back = escape(t(lang, Text::Back)),
+    );
+    page(lang, Text::CtlTitle, &logout_form(lang, csrf), &body)
+}
+
+/// Remote in the browser with the live picture. Works without the script
+/// too (every button posts the form); /tv.js adds the moving picture, the
+/// keyboard and presses without reloading the page.
+pub fn tv(lang: Lang, csrf: &str, message: Option<Notice>) -> String {
+    let key = |action: &str, class: &str, content: &str| {
+        let label = escape(&action_label(lang, action));
+        format!(
+            r#"<button type="submit" name="action" value="{action}" class="{class}" aria-label="{label}" title="{label}">{content}</button>"#
+        )
+    };
+    let arrow = r#"<span class="arrow" aria-hidden="true"></span>"#;
+    let digits: String = (1..=9)
+        .chain([0])
+        .map(|n| key(&format!("digit-{n}"), "digit", &n.to_string()))
+        .collect();
+    let rocker = |up: &str, down: &str, title: Text| {
+        format!(
+            r#"<div class="rocker" role="group" aria-label="{t}">{}<span aria-hidden="true">{t}</span>{}</div>"#,
+            key(up, "", "+"),
+            key(down, "", "−"),
+            t = escape(t(lang, title)),
+        )
+    };
+    let body = format!(
+        r#"<p><a href="/">← {back}</a></p>
+<h1>{title}</h1>
+{notice}<p>{intro}</p>
+<div class="tv">
+<div class="view">
+<div class="screen">
+<img id="live" src="/tv/frame.jpg" width="640" height="360" alt="{picture}">
+<button type="button" class="screen-note" id="live-paused" hidden>{paused}</button>
+<p class="screen-note" id="live-offline" role="status" hidden>{offline}</p>
+</div>
+<p class="hint keys-hint">{keys}</p>
+</div>
+<form class="remote" id="remote" method="post" action="/tv/key">{csrf}
+<div class="dpad">{up}{left}{ok}{right}{down}</div>
+<div class="pair">{back_key}{mute}</div>
+<div class="pair">{volume}{channel}</div>
+<div class="digits">{digits}</div>
+</form>
+</div>
+<script src="/tv.js" defer></script>"#,
+        back = escape(t(lang, Text::Back)),
+        title = escape(t(lang, Text::TvTitle)),
+        notice = notice(lang, message),
+        intro = escape(t(lang, Text::TvIntro)),
+        picture = escape(t(lang, Text::TvPicture)),
+        paused = escape(t(lang, Text::TvPaused)),
+        offline = escape(t(lang, Text::TvOffline)),
+        csrf = hidden("csrf", csrf),
+        up = key("up", "up", arrow),
+        left = key("left", "left", arrow),
+        ok = key("ok", "ok", "OK"),
+        right = key("right", "right", arrow),
+        down = key("down", "down", arrow),
+        back_key = key("back", "wide", &escape(t(lang, Text::CtlBack))),
+        mute = key("mute", "wide", &escape(t(lang, Text::CtlMute))),
+        volume = rocker("volume-up", "volume-down", Text::TvVolume),
+        channel = rocker("channel-up", "channel-down", Text::TvChannel),
+        keys = escape(t(lang, Text::TvKeys)),
+    );
+    page(lang, Text::TvTitle, &logout_form(lang, csrf), &body)
+}
+
 pub fn home(lang: Lang, csrf: &str, message: Option<Notice>) -> String {
     let logout = format!(
         r#"<form method="post" action="/logout">{}<button class="link" type="submit">{}</button></form>"#,
@@ -876,13 +1571,15 @@ pub fn home(lang: Lang, csrf: &str, message: Option<Notice>) -> String {
         escape(t(lang, Text::LogOut))
     );
     let body = format!(
-        "<h1>{}</h1>\n{}<p>{}</p>\n<nav class=\"rows\"><a class=\"row\" href=\"/channels\">{}</a><a class=\"row\" href=\"/iptv\">{}</a><a class=\"row\" href=\"/remote\">{}</a><a class=\"row\" href=\"/language\">{}</a><a class=\"row\" href=\"/updates\">{}</a><a class=\"row\" href=\"/system\">{}</a></nav>",
+        "<h1>{}</h1>\n{}<p>{}</p>\n<nav class=\"rows\"><a class=\"row\" href=\"/tv\">{}</a><a class=\"row\" href=\"/channels\">{}</a><a class=\"row\" href=\"/iptv\">{}</a><a class=\"row\" href=\"/remote\">{}</a><a class=\"row\" href=\"/controls\">{}</a><a class=\"row\" href=\"/language\">{}</a><a class=\"row\" href=\"/updates\">{}</a><a class=\"row\" href=\"/system\">{}</a></nav>",
         escape(t(lang, Text::HomeTitle)),
         notice(lang, message),
         escape(t(lang, Text::HomeIntro)),
+        escape(t(lang, Text::TvTitle)),
         escape(t(lang, Text::ChannelsTitle)),
         escape(t(lang, Text::IptvTitle)),
         escape(t(lang, Text::RemoteTitle)),
+        escape(t(lang, Text::CtlTitle)),
         escape(t(lang, Text::LanguageTitle)),
         escape(t(lang, Text::UpdTitle)),
         escape(t(lang, Text::SystemTitle))

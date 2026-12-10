@@ -81,6 +81,7 @@ version = "0.1.0"
 dependencies = [
  "argon2",
  "getrandom",
+ "libc",
  "qrcode",
  "serde_json",
  "tiny_http",

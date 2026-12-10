@@ -156,6 +156,10 @@ pub enum Text {
     DiagTitle,
     DiagHint,
     DiagRun,
+    MeasureTitle,
+    MeasureHint,
+    MeasureRun,
+    MeasureDownload,
     DiagUptime,
     DiagHours,
     DiagMinutes,
@@ -206,6 +210,64 @@ pub enum Text {
     InstConfirm,
     InstStart,
     InstNeedConfirm,
+    V6Title,
+    V6Intro,
+    V6Address,
+    V6NoAddress,
+    V6Router,
+    V6Name,
+    V6NameHint,
+    V6NameInvalid,
+    V6GuideTitle,
+    V6Vf1,
+    V6Vf2,
+    V6Vf3,
+    V6Vf4,
+    V6VfWarn,
+    V6Fb1,
+    V6Fb2,
+    V6Fb3,
+    V6Fb4,
+    V6DynTitle,
+    V6DynHint,
+    V6DynUrl,
+    V6DynStatus,
+    V6DynOk,
+    V6DynFailed,
+    V6DynNoIpv6,
+    V6DynPending,
+    V6DynOff,
+    V6UrlInvalid,
+    V6Link,
+    CtlTitle,
+    CtlIntro,
+    CtlVolumeTitle,
+    CtlVolumeHint,
+    CtlStart,
+    CtlMax,
+    CtlSave,
+    CtlVolumeInvalid,
+    CtlKeysTitle,
+    CtlLearnHint,
+    CtlLearn,
+    CtlClear,
+    CtlClearAll,
+    CtlNone,
+    CtlRemote,
+    CtlLearned,
+    CtlNoKey,
+    CtlVolUp,
+    CtlVolDown,
+    CtlMute,
+    CtlChUp,
+    CtlChDown,
+    CtlUp,
+    CtlDown,
+    CtlLeft,
+    CtlRight,
+    CtlOk,
+    CtlBack,
+    CtlDigit,
     InstCopying,
     InstPartitioning,
     InstDone,
@@ -217,6 +279,70 @@ pub enum Text {
     UpdCheck,
     UpdInstall,
     UpdInstallHint,
+    TvTitle,
+    TvIntro,
+    TvPicture,
+    TvPaused,
+    TvOffline,
+    TvVolume,
+    TvChannel,
+    TvKeys,
+    OrderSaved,
+    FilmsInOrder,
+    MoveUp,
+    MoveDown,
+    DropTitle,
+    DropOr,
+    PickFolder,
+    FreeSpace,
+    Of,
+    UploadWaiting,
+    UploadDoneOne,
+    UploadSkipped,
+    UploadAllDone,
+    EditChannel,
+    FilmCount,
+    BackupTitle,
+    BackupHint,
+    BackupWithFilms,
+    BackupDownload,
+    RestoreTitle,
+    RestoreHint,
+    RestoreUpload,
+    RestoreBad,
+    RestorePreview,
+    RestoreReplaces,
+    RestoreApply,
+    RestoreCancel,
+    RestoreLanguage,
+    RestoreChannels,
+    RestoreIptv,
+    RestoreKeys,
+    RestoreVolume,
+    RestoreRouter,
+    RestoreNone,
+    RestoreNeedsInstall,
+    DevTitle,
+    DevHint,
+    DevPassword,
+    DevOn,
+    DevOff,
+    DevActive,
+    DevSsh,
+    DevKeyTitle,
+    DevKeyHint,
+    DevKeyDownload,
+    DevKeyGone,
+    DevOnDone,
+    AudioTitle,
+    AudioHint,
+    AudioAuto,
+    AudioInternal,
+    AudioTv,
+    AudioOutput,
+    AudioNotConnected,
+    AudioTest,
+    AudioTestPlayed,
 }
 
 pub fn t(lang: Lang, text: Text) -> &'static str {
@@ -634,6 +760,18 @@ pub fn t(lang: Lang, text: Text) -> &'static str {
         (Lang::De, DiagRun) => "Diagnose erstellen",
         (Lang::Tr, DiagRun) => "Tanılama oluştur",
         (Lang::En, DiagRun) => "Run diagnostics",
+        (Lang::De, MeasureTitle) => "Senderstart messen",
+        (Lang::Tr, MeasureTitle) => "Kanal açılışını ölç",
+        (Lang::En, MeasureTitle) => "Measure channel start",
+        (Lang::De, MeasureHint) => "Misst für die ersten Sender, wie schnell der Anbieter antwortet und Bild liefert (Namensauflösung, Verbindung über IPv4 und IPv6, Qualitätsstufen, Ladezeit eines Videostücks). Dauert etwa zwei Minuten; danach steht das Ergebnis hier als Textdatei zum Herunterladen. Zugangsdaten stehen nicht darin.",
+        (Lang::Tr, MeasureHint) => "İlk kanallar için sağlayıcının ne kadar hızlı yanıt verip görüntü gönderdiğini ölçer (ad çözümleme, IPv4 ve IPv6 bağlantısı, kalite seviyeleri, bir video parçasının yüklenme süresi). Yaklaşık iki dakika sürer; ardından sonuç burada metin dosyası olarak indirilebilir. Erişim bilgileri içermez.",
+        (Lang::En, MeasureHint) => "Measures for the first channels how quickly the provider answers and delivers a picture (name lookup, connection over IPv4 and IPv6, quality levels, time to load a piece of video). Takes about two minutes; the result can then be downloaded here as a text file. It contains no access credentials.",
+        (Lang::De, MeasureRun) => "Messung starten",
+        (Lang::Tr, MeasureRun) => "Ölçümü başlat",
+        (Lang::En, MeasureRun) => "Start measurement",
+        (Lang::De, MeasureDownload) => "Letztes Messergebnis herunterladen",
+        (Lang::Tr, MeasureDownload) => "Son ölçüm sonucunu indir",
+        (Lang::En, MeasureDownload) => "Download the last measurement",
 
         (Lang::De, DiagUptime) => "Läuft seit",
         (Lang::Tr, DiagUptime) => "Çalışma süresi",
@@ -878,6 +1016,494 @@ pub fn t(lang: Lang, text: Text) -> &'static str {
         (Lang::De, UpdInstallHint) => "Dauert einige Minuten. Danach startet der Fernseher einmal neu.",
         (Lang::Tr, UpdInstallHint) => "Birkaç dakika sürer. Ardından televizyon bir kez yeniden başlar.",
         (Lang::En, UpdInstallHint) => "Takes a few minutes. Then the TV restarts once.",
+
+        (Lang::De, V6Title) => "IPv6-Fernzugriff",
+        (Lang::Tr, V6Title) => "IPv6 uzaktan erişim",
+        (Lang::En, V6Title) => "IPv6 remote access",
+
+        (Lang::De, V6Intro) => "Bei DS-Lite hat der Anschluss keine eigene IPv4-Adresse. WireGuard erreicht Dede TV dann über die IPv6-Adresse des Geräts.",
+        (Lang::Tr, V6Intro) => "DS-Lite bağlantısında kendi IPv4 adresi yoktur. WireGuard, Dede TV'ye cihazın IPv6 adresi üzerinden ulaşır.",
+        (Lang::En, V6Intro) => "With DS-Lite the connection has no IPv4 address of its own. WireGuard then reaches Dede TV through the device's IPv6 address.",
+
+        (Lang::De, V6Address) => "IPv6-Adresse dieses Geräts:",
+        (Lang::Tr, V6Address) => "Bu cihazın IPv6 adresi:",
+        (Lang::En, V6Address) => "This device's IPv6 address:",
+
+        (Lang::De, V6NoAddress) => "Dieses Gerät hat keine öffentliche IPv6-Adresse. Prüfe, ob IPv6 im Router eingeschaltet ist.",
+        (Lang::Tr, V6NoAddress) => "Bu cihazın genel bir IPv6 adresi yok. Modemde IPv6'nın açık olup olmadığını kontrol edin.",
+        (Lang::En, V6NoAddress) => "This device has no public IPv6 address. Check that IPv6 is switched on in the router.",
+
+        (Lang::De, V6Router) => "Router bei diesem Gerät",
+        (Lang::Tr, V6Router) => "Bu cihazdaki modem",
+        (Lang::En, V6Router) => "Router at this device",
+
+        (Lang::De, V6Name) => "Name für den Zugriff von unterwegs (DynDNS oder MyFRITZ!)",
+        (Lang::Tr, V6Name) => "Dışarıdan erişim için ad (DynDNS veya MyFRITZ!)",
+        (Lang::En, V6Name) => "Name for access from elsewhere (DynDNS or MyFRITZ!)",
+
+        (Lang::De, V6NameHint) => "Wird bei neuen WireGuard-Geräten als Adresse vorgeschlagen.",
+        (Lang::Tr, V6NameHint) => "Yeni WireGuard cihazlarında adres olarak önerilir.",
+        (Lang::En, V6NameHint) => "Suggested as the address for new WireGuard devices.",
+
+        (Lang::De, V6NameInvalid) => "Bitte einen gültigen Namen eingeben, z. B. opa.dedyn.io.",
+        (Lang::Tr, V6NameInvalid) => "Lütfen geçerli bir ad girin, ör. opa.dedyn.io.",
+        (Lang::En, V6NameInvalid) => "Please enter a valid name, e.g. opa.dedyn.io.",
+
+        (Lang::De, V6GuideTitle) => "Einrichtung am Router",
+        (Lang::Tr, V6GuideTitle) => "Modemde ayar",
+        (Lang::En, V6GuideTitle) => "Router setup",
+
+        (Lang::De, V6Vf1) => "Im Browser die Vodafone Station öffnen (meist http://192.168.0.1) und anmelden.",
+        (Lang::Tr, V6Vf1) => "Tarayıcıda Vodafone Station'ı açın (genellikle http://192.168.0.1) ve giriş yapın.",
+        (Lang::En, V6Vf1) => "Open the Vodafone Station in a browser (usually http://192.168.0.1) and sign in.",
+
+        (Lang::De, V6Vf2) => "Den Bereich „IPv6 Host Exposure“ öffnen (bei der Port-Weiterleitung; der Name kann je nach Modell abweichen).",
+        (Lang::Tr, V6Vf2) => "„IPv6 Host Exposure“ bölümünü açın (port yönlendirme altında; adı modele göre farklı olabilir).",
+        (Lang::En, V6Vf2) => "Open “IPv6 Host Exposure” (next to port forwarding; the name may differ by model).",
+
+        (Lang::De, V6Vf3) => "Dieses Gerät (dede-tv) wählen, Protokoll UDP, Port 51820 eintragen und speichern.",
+        (Lang::Tr, V6Vf3) => "Bu cihazı (dede-tv) seçin, protokol UDP, port 51820 girin ve kaydedin.",
+        (Lang::En, V6Vf3) => "Choose this device (dede-tv), protocol UDP, port 51820, and save.",
+
+        (Lang::De, V6Vf4) => "Die Station kümmert sich nicht um einen festen Namen: unten DynDNS einrichten und den Namen oben eintragen.",
+        (Lang::Tr, V6Vf4) => "Station sabit bir adla ilgilenmez: aşağıda DynDNS'i kurun ve adı yukarıya yazın.",
+        (Lang::En, V6Vf4) => "The Station does not keep a fixed name: set up DynDNS below and enter the name above.",
+
+        (Lang::De, V6VfWarn) => "Achtung: Bei vielen Vodafone Stations kommt UDP trotz Freigabe nicht durch (bekannter Firmwarefehler). Klappt WireGuard nicht, hilft eine FRITZ!Box oder Tailscale.",
+        (Lang::Tr, V6VfWarn) => "Dikkat: Birçok Vodafone Station'da izin verilse de UDP geçmiyor (bilinen yazılım hatası). WireGuard çalışmazsa FRITZ!Box veya Tailscale kullanın.",
+        (Lang::En, V6VfWarn) => "Note: on many Vodafone Stations UDP does not pass despite the rule (known firmware bug). If WireGuard does not work, a FRITZ!Box or Tailscale helps.",
+
+        (Lang::De, V6Fb1) => "Im Browser die FRITZ!Box öffnen (http://fritz.box) und anmelden.",
+        (Lang::Tr, V6Fb1) => "Tarayıcıda FRITZ!Box'ı açın (http://fritz.box) ve giriş yapın.",
+        (Lang::En, V6Fb1) => "Open the FRITZ!Box in a browser (http://fritz.box) and sign in.",
+
+        (Lang::De, V6Fb2) => "„Internet“ → „Freigaben“ → „Portfreigaben“ → „Gerät für Freigaben hinzufügen“ → dieses Gerät (dede-tv) wählen.",
+        (Lang::Tr, V6Fb2) => "„Internet“ → „Freigaben“ → „Portfreigaben“ → „Gerät für Freigaben hinzufügen“ → bu cihazı (dede-tv) seçin.",
+        (Lang::En, V6Fb2) => "“Internet” → “Permit Access” → “Port Sharing” → “Add Device for Sharing” → choose this device (dede-tv).",
+
+        (Lang::De, V6Fb3) => "„Neue Freigabe“ → „Portfreigabe“: Protokoll UDP, Port 51820, „Freigabe aktivieren für IPv6“ anhaken und speichern.",
+        (Lang::Tr, V6Fb3) => "„Neue Freigabe“ → „Portfreigabe“: protokol UDP, port 51820, „Freigabe aktivieren für IPv6“ işaretleyin ve kaydedin.",
+        (Lang::En, V6Fb3) => "“New Sharing” → “Port Sharing”: protocol UDP, port 51820, tick “Enable sharing for IPv6” and save.",
+
+        (Lang::De, V6Fb4) => "MyFRITZ! einrichten und den MyFRITZ!-Namen dieses Geräts (z. B. dede-tv.xxxx.myfritz.net, steht bei der Freigabe) oben eintragen. DynDNS ist dann nicht nötig.",
+        (Lang::Tr, V6Fb4) => "MyFRITZ!'i kurun ve bu cihazın MyFRITZ! adını (ör. dede-tv.xxxx.myfritz.net, paylaşımda yazar) yukarıya yazın. O zaman DynDNS gerekmez.",
+        (Lang::En, V6Fb4) => "Set up MyFRITZ! and enter this device's MyFRITZ! name (e.g. dede-tv.xxxx.myfritz.net, shown with the sharing) above. DynDNS is then not needed.",
+
+        (Lang::De, V6DynTitle) => "DynDNS (Name folgt der IPv6-Adresse)",
+        (Lang::Tr, V6DynTitle) => "DynDNS (ad IPv6 adresini takip eder)",
+        (Lang::En, V6DynTitle) => "DynDNS (name follows the IPv6 address)",
+
+        (Lang::De, V6DynHint) => "Zum Beispiel kostenlos bei deSEC (desec.io): Namen anlegen, Token erzeugen und diese Update-Adresse eintragen:",
+        (Lang::Tr, V6DynHint) => "Örneğin deSEC'te (desec.io) ücretsiz: ad oluşturun, token alın ve şu güncelleme adresini girin:",
+        (Lang::En, V6DynHint) => "For example free at deSEC (desec.io): create a name and a token, then enter this update address:",
+
+        (Lang::De, V6DynUrl) => "Update-Adresse (mit <ipv6>, wird nicht wieder angezeigt)",
+        (Lang::Tr, V6DynUrl) => "Güncelleme adresi (<ipv6> ile, tekrar gösterilmez)",
+        (Lang::En, V6DynUrl) => "Update address (with <ipv6>, not shown again)",
+
+        (Lang::De, V6DynStatus) => "DynDNS ist eingerichtet. Letzte Aktualisierung:",
+        (Lang::Tr, V6DynStatus) => "DynDNS kurulu. Son güncelleme:",
+        (Lang::En, V6DynStatus) => "DynDNS is set up. Last update:",
+
+        (Lang::De, V6DynOk) => "erfolgreich",
+        (Lang::Tr, V6DynOk) => "başarılı",
+        (Lang::En, V6DynOk) => "successful",
+
+        (Lang::De, V6DynFailed) => "fehlgeschlagen",
+        (Lang::Tr, V6DynFailed) => "başarısız",
+        (Lang::En, V6DynFailed) => "failed",
+
+        (Lang::De, V6DynNoIpv6) => "keine IPv6-Adresse",
+        (Lang::Tr, V6DynNoIpv6) => "IPv6 adresi yok",
+        (Lang::En, V6DynNoIpv6) => "no IPv6 address",
+
+        (Lang::De, V6DynPending) => "läuft gleich",
+        (Lang::Tr, V6DynPending) => "birazdan çalışır",
+        (Lang::En, V6DynPending) => "runs shortly",
+
+        (Lang::De, V6DynOff) => "DynDNS ausschalten",
+        (Lang::Tr, V6DynOff) => "DynDNS'i kapat",
+        (Lang::En, V6DynOff) => "Switch DynDNS off",
+
+        (Lang::De, V6UrlInvalid) => "Bitte eine https-Adresse eingeben, die <ipv6> enthält.",
+        (Lang::Tr, V6UrlInvalid) => "Lütfen <ipv6> içeren bir https adresi girin.",
+        (Lang::En, V6UrlInvalid) => "Please enter an https address that contains <ipv6>.",
+
+        (Lang::De, V6Link) => "IPv6-Fernzugriff einrichten (DS-Lite)",
+        (Lang::Tr, V6Link) => "IPv6 uzaktan erişimi kur (DS-Lite)",
+        (Lang::En, V6Link) => "Set up IPv6 remote access (DS-Lite)",
+
+        (Lang::De, CtlTitle) => "Fernbedienung und Lautstärke",
+        (Lang::Tr, CtlTitle) => "Kumanda ve ses",
+        (Lang::En, CtlTitle) => "Remote control and volume",
+
+        (Lang::De, CtlIntro) => "Nur Tasten, die hier zugeordnet sind, wirken. Die Maus- und Zeigerfunktion der Fernbedienung ist aus.",
+        (Lang::Tr, CtlIntro) => "Yalnızca burada atanan tuşlar çalışır. Kumandanın fare ve imleç işlevi kapalıdır.",
+        (Lang::En, CtlIntro) => "Only keys assigned here do anything. The remote's mouse and pointer function is off.",
+
+        (Lang::De, CtlVolumeTitle) => "Lautstärke",
+        (Lang::Tr, CtlVolumeTitle) => "Ses",
+        (Lang::En, CtlVolumeTitle) => "Volume",
+
+        (Lang::De, CtlVolumeHint) => "Stelle den Fernseher selbst einmal auf eine feste, gut hörbare Lautstärke. Danach regelt nur noch Dede TV.",
+        (Lang::Tr, CtlVolumeHint) => "Televizyonun kendisini bir kez sabit, iyi duyulan bir sese ayarlayın. Sonra sesi yalnızca Dede TV ayarlar.",
+        (Lang::En, CtlVolumeHint) => "Set the TV itself once to a fixed, clearly audible volume. From then on only Dede TV adjusts it.",
+
+        (Lang::De, CtlStart) => "Lautstärke nach dem Einschalten (%)",
+        (Lang::Tr, CtlStart) => "Açılıştaki ses (%)",
+        (Lang::En, CtlStart) => "Volume after switching on (%)",
+
+        (Lang::De, CtlMax) => "Höchste Lautstärke (%)",
+        (Lang::Tr, CtlMax) => "En yüksek ses (%)",
+        (Lang::En, CtlMax) => "Highest volume (%)",
+
+        (Lang::De, CtlSave) => "Speichern",
+        (Lang::Tr, CtlSave) => "Kaydet",
+        (Lang::En, CtlSave) => "Save",
+
+        (Lang::De, CtlVolumeInvalid) => "Bitte Zahlen eingeben: höchste Lautstärke 10 bis 100, Start nicht darüber.",
+        (Lang::Tr, CtlVolumeInvalid) => "Lütfen sayı girin: en yüksek ses 10 ile 100 arası, başlangıç bunu geçmesin.",
+        (Lang::En, CtlVolumeInvalid) => "Please enter numbers: highest volume 10 to 100, start not above it.",
+
+        (Lang::De, CtlKeysTitle) => "Tasten",
+        (Lang::Tr, CtlKeysTitle) => "Tuşlar",
+        (Lang::En, CtlKeysTitle) => "Keys",
+
+        (Lang::De, CtlLearnHint) => "Auf „Zuordnen“ tippen und innerhalb von 20 Sekunden die gewünschte Taste auf der Fernbedienung drücken.",
+        (Lang::Tr, CtlLearnHint) => "„Ata“ya dokunun ve 20 saniye içinde kumandada istediğiniz tuşa basın.",
+        (Lang::En, CtlLearnHint) => "Tap “Assign” and press the key on the remote within 20 seconds.",
+
+        (Lang::De, CtlLearn) => "Zuordnen",
+        (Lang::Tr, CtlLearn) => "Ata",
+        (Lang::En, CtlLearn) => "Assign",
+
+        (Lang::De, CtlClear) => "Entfernen",
+        (Lang::Tr, CtlClear) => "Kaldır",
+        (Lang::En, CtlClear) => "Remove",
+
+        (Lang::De, CtlClearAll) => "Alle Tasten entfernen",
+        (Lang::Tr, CtlClearAll) => "Tüm tuşları kaldır",
+        (Lang::En, CtlClearAll) => "Remove all keys",
+
+        (Lang::De, CtlNone) => "nicht belegt",
+        (Lang::Tr, CtlNone) => "atanmadı",
+        (Lang::En, CtlNone) => "not assigned",
+
+        (Lang::De, CtlRemote) => "Fernbedienung:",
+        (Lang::Tr, CtlRemote) => "Kumanda:",
+        (Lang::En, CtlRemote) => "Remote:",
+
+        (Lang::De, CtlLearned) => "Taste erkannt und zugeordnet:",
+        (Lang::Tr, CtlLearned) => "Tuş tanındı ve atandı:",
+        (Lang::En, CtlLearned) => "Key recognised and assigned:",
+
+        (Lang::De, CtlNoKey) => "Es wurde keine Taste gedrückt. Bitte noch einmal versuchen.",
+        (Lang::Tr, CtlNoKey) => "Hiçbir tuşa basılmadı. Lütfen tekrar deneyin.",
+        (Lang::En, CtlNoKey) => "No key was pressed. Please try again.",
+
+        (Lang::De, CtlVolUp) => "Lauter",
+        (Lang::Tr, CtlVolUp) => "Sesi aç",
+        (Lang::En, CtlVolUp) => "Louder",
+
+        (Lang::De, CtlVolDown) => "Leiser",
+        (Lang::Tr, CtlVolDown) => "Sesi kıs",
+        (Lang::En, CtlVolDown) => "Quieter",
+
+        (Lang::De, CtlMute) => "Ton aus/an",
+        (Lang::Tr, CtlMute) => "Sessiz",
+        (Lang::En, CtlMute) => "Mute",
+
+        (Lang::De, CtlChUp) => "Nächster Sender",
+        (Lang::Tr, CtlChUp) => "Sonraki kanal",
+        (Lang::En, CtlChUp) => "Next channel",
+
+        (Lang::De, CtlChDown) => "Vorheriger Sender",
+        (Lang::Tr, CtlChDown) => "Önceki kanal",
+        (Lang::En, CtlChDown) => "Previous channel",
+
+        (Lang::De, CtlUp) => "Pfeil hoch",
+        (Lang::Tr, CtlUp) => "Yukarı ok",
+        (Lang::En, CtlUp) => "Arrow up",
+
+        (Lang::De, CtlDown) => "Pfeil runter",
+        (Lang::Tr, CtlDown) => "Aşağı ok",
+        (Lang::En, CtlDown) => "Arrow down",
+
+        (Lang::De, CtlLeft) => "Pfeil links",
+        (Lang::Tr, CtlLeft) => "Sol ok",
+        (Lang::En, CtlLeft) => "Arrow left",
+
+        (Lang::De, CtlRight) => "Pfeil rechts",
+        (Lang::Tr, CtlRight) => "Sağ ok",
+        (Lang::En, CtlRight) => "Arrow right",
+
+        (Lang::De, CtlOk) => "OK / Senderliste",
+        (Lang::Tr, CtlOk) => "Tamam / kanal listesi",
+        (Lang::En, CtlOk) => "OK / channel list",
+
+        (Lang::De, CtlBack) => "Zurück",
+        (Lang::Tr, CtlBack) => "Geri",
+        (Lang::En, CtlBack) => "Back",
+
+        (Lang::De, CtlDigit) => "Ziffer",
+        (Lang::Tr, CtlDigit) => "Rakam",
+        (Lang::En, CtlDigit) => "Digit",
+
+        (Lang::De, TvTitle) => "Fernseher steuern",
+        (Lang::Tr, TvTitle) => "Televizyonu yönet",
+        (Lang::En, TvTitle) => "Control the TV",
+
+        (Lang::De, TvIntro) => "Das Bild zeigt, was gerade auf dem Fernseher läuft. Die Tasten wirken wie die Fernbedienung.",
+        (Lang::Tr, TvIntro) => "Görüntü, televizyonda şu an ne olduğunu gösterir. Tuşlar kumanda gibi çalışır.",
+        (Lang::En, TvIntro) => "The picture shows what the TV is showing right now. The buttons work like the remote.",
+
+        (Lang::De, TvPicture) => "Live-Bild des Fernsehers",
+        (Lang::Tr, TvPicture) => "Televizyonun canlı görüntüsü",
+        (Lang::En, TvPicture) => "Live picture of the TV",
+
+        (Lang::De, TvPaused) => "Live-Bild pausiert – zum Fortsetzen tippen",
+        (Lang::Tr, TvPaused) => "Canlı görüntü duraklatıldı – devam etmek için dokunun",
+        (Lang::En, TvPaused) => "Live picture paused – tap to continue",
+
+        (Lang::De, TvOffline) => "Der Fernseher antwortet gerade nicht. Es wird weiter versucht.",
+        (Lang::Tr, TvOffline) => "Televizyon şu an yanıt vermiyor. Tekrar deneniyor.",
+        (Lang::En, TvOffline) => "The TV is not answering right now. Still trying.",
+
+        (Lang::De, TvVolume) => "Lautstärke",
+        (Lang::Tr, TvVolume) => "Ses",
+        (Lang::En, TvVolume) => "Volume",
+
+        (Lang::De, TvChannel) => "Sender",
+        (Lang::Tr, TvChannel) => "Kanal",
+        (Lang::En, TvChannel) => "Channel",
+
+        (Lang::De, TvKeys) => "Tastatur: Pfeiltasten, Enter = OK, Esc = Zurück, Bild ↑/↓ = Sender, + und − = Lautstärke, M = Ton aus/an, 0–9 = Sendernummer.",
+        (Lang::Tr, TvKeys) => "Klavye: ok tuşları, Enter = Tamam, Esc = Geri, Page ↑/↓ = kanal, + ve − = ses, M = ses kapat/aç, 0–9 = kanal numarası.",
+        (Lang::En, TvKeys) => "Keyboard: arrow keys, Enter = OK, Esc = back, Page ↑/↓ = channel, + and − = volume, M = mute, 0–9 = channel number.",
+
+        (Lang::De, OrderSaved) => "Reihenfolge gespeichert. Mit „Auf den Fernseher bringen“ wird sie übernommen.",
+        (Lang::Tr, OrderSaved) => "Sıra kaydedildi. „Televizyona gönder“ ile uygulanır.",
+        (Lang::En, OrderSaved) => "Order saved. “Send to TV” applies it.",
+
+        (Lang::De, FilmsInOrder) => "Filme in Sendereihenfolge",
+        (Lang::Tr, FilmsInOrder) => "Yayın sırasına göre filmler",
+        (Lang::En, FilmsInOrder) => "Films in broadcast order",
+
+        (Lang::De, MoveUp) => "Nach oben",
+        (Lang::Tr, MoveUp) => "Yukarı",
+        (Lang::En, MoveUp) => "Move up",
+
+        (Lang::De, MoveDown) => "Nach unten",
+        (Lang::Tr, MoveDown) => "Aşağı",
+        (Lang::En, MoveDown) => "Move down",
+
+        (Lang::De, DropTitle) => "Filme hierher ziehen",
+        (Lang::Tr, DropTitle) => "Filmleri buraya sürükleyin",
+        (Lang::En, DropTitle) => "Drag films here",
+
+        (Lang::De, DropOr) => "oder tippen, um Filme auszuwählen",
+        (Lang::Tr, DropOr) => "veya film seçmek için dokunun",
+        (Lang::En, DropOr) => "or tap to choose films",
+
+        (Lang::De, PickFolder) => "Ganzen Ordner auswählen",
+        (Lang::Tr, PickFolder) => "Bütün klasörü seç",
+        (Lang::En, PickFolder) => "Choose a whole folder",
+
+        (Lang::De, FreeSpace) => "Frei für Filme:",
+        (Lang::Tr, FreeSpace) => "Filmler için boş alan:",
+        (Lang::En, FreeSpace) => "Free for films:",
+
+        (Lang::De, Of) => "von",
+        (Lang::Tr, Of) => "/",
+        (Lang::En, Of) => "of",
+
+        (Lang::De, UploadWaiting) => "wartet",
+        (Lang::Tr, UploadWaiting) => "bekliyor",
+        (Lang::En, UploadWaiting) => "waiting",
+
+        (Lang::De, UploadDoneOne) => "fertig",
+        (Lang::Tr, UploadDoneOne) => "tamam",
+        (Lang::En, UploadDoneOne) => "done",
+
+        (Lang::De, UploadSkipped) => "übersprungen – keine Videodatei",
+        (Lang::Tr, UploadSkipped) => "atlandı – video dosyası değil",
+        (Lang::En, UploadSkipped) => "skipped – not a video file",
+
+        (Lang::De, UploadAllDone) => "Alle Filme sind hochgeladen. Sie werden jetzt auf den Fernseher gebracht …",
+        (Lang::Tr, UploadAllDone) => "Tüm filmler yüklendi. Şimdi televizyona gönderiliyor …",
+        (Lang::En, UploadAllDone) => "All films are uploaded. They are now being sent to the TV …",
+
+        (Lang::De, EditChannel) => "Sender bearbeiten",
+        (Lang::Tr, EditChannel) => "Kanalı düzenle",
+        (Lang::En, EditChannel) => "Edit channel",
+
+        (Lang::De, FilmCount) => "Filme",
+        (Lang::Tr, FilmCount) => "film",
+        (Lang::En, FilmCount) => "films",
+
+        (Lang::De, BackupTitle) => "Sicherung",
+        (Lang::Tr, BackupTitle) => "Yedek",
+        (Lang::En, BackupTitle) => "Backup",
+
+        (Lang::De, BackupHint) => "Enthält Sprache, eigene Sender, die Adresse der Senderliste (IPTV), Tasten und Lautstärke sowie die Router-Einstellung. Nicht enthalten: Passwort und Zugänge für unterwegs. Die Datei enthält die IPTV-Adresse Ihres Anbieters – bitte privat aufbewahren.",
+        (Lang::Tr, BackupHint) => "Dil, kendi kanallar, kanal listesi adresi (IPTV), tuşlar ve ses ile router ayarını içerir. Şifre ve dışarıdan erişimler dahil değildir. Dosya IPTV adresinizi içerir – lütfen gizli saklayın.",
+        (Lang::En, BackupHint) => "Contains language, own channels, the channel list address (IPTV), keys and volume and the router setting. Not included: password and access from outside. The file holds your IPTV address – keep it private.",
+
+        (Lang::De, BackupWithFilms) => "Mit Filmen",
+        (Lang::Tr, BackupWithFilms) => "Filmlerle birlikte",
+        (Lang::En, BackupWithFilms) => "With films",
+
+        (Lang::De, BackupDownload) => "Sicherung herunterladen",
+        (Lang::Tr, BackupDownload) => "Yedeği indir",
+        (Lang::En, BackupDownload) => "Download backup",
+
+        (Lang::De, RestoreTitle) => "Sicherung einspielen",
+        (Lang::Tr, RestoreTitle) => "Yedeği geri yükle",
+        (Lang::En, RestoreTitle) => "Restore a backup",
+
+        (Lang::De, RestoreHint) => "Eine Sicherungsdatei (.tar) von Dede TV wählen. Vor dem Übernehmen sehen Sie, was sich ändert.",
+        (Lang::Tr, RestoreHint) => "Dede TV yedek dosyasını (.tar) seçin. Uygulamadan önce neyin değişeceğini görürsünüz.",
+        (Lang::En, RestoreHint) => "Choose a Dede TV backup file (.tar). Before anything changes you see what will change.",
+
+        (Lang::De, RestoreUpload) => "Sicherung prüfen",
+        (Lang::Tr, RestoreUpload) => "Yedeği kontrol et",
+        (Lang::En, RestoreUpload) => "Check backup",
+
+        (Lang::De, RestoreBad) => "Das ist keine gültige Sicherung von Dede TV.",
+        (Lang::Tr, RestoreBad) => "Bu geçerli bir Dede TV yedeği değil.",
+        (Lang::En, RestoreBad) => "This is not a valid Dede TV backup.",
+
+        (Lang::De, RestorePreview) => "Das wird übernommen",
+        (Lang::Tr, RestorePreview) => "Bunlar uygulanacak",
+        (Lang::En, RestorePreview) => "This will be restored",
+
+        (Lang::De, RestoreReplaces) => "Die jetzigen Einstellungen werden ersetzt. Vorhandene Filme bleiben erhalten; Filme aus der Sicherung kommen dazu.",
+        (Lang::Tr, RestoreReplaces) => "Mevcut ayarlar değiştirilecek. Mevcut filmler kalır; yedekteki filmler eklenir.",
+        (Lang::En, RestoreReplaces) => "The current settings are replaced. Existing films stay; films from the backup are added.",
+
+        (Lang::De, RestoreApply) => "Jetzt übernehmen",
+        (Lang::Tr, RestoreApply) => "Şimdi uygula",
+        (Lang::En, RestoreApply) => "Restore now",
+
+        (Lang::De, RestoreCancel) => "Abbrechen",
+        (Lang::Tr, RestoreCancel) => "İptal",
+        (Lang::En, RestoreCancel) => "Cancel",
+
+        (Lang::De, RestoreLanguage) => "Sprache",
+        (Lang::Tr, RestoreLanguage) => "Dil",
+        (Lang::En, RestoreLanguage) => "Language",
+
+        (Lang::De, RestoreChannels) => "Eigene Sender",
+        (Lang::Tr, RestoreChannels) => "Kendi kanallar",
+        (Lang::En, RestoreChannels) => "Own channels",
+
+        (Lang::De, RestoreIptv) => "Senderliste (IPTV)",
+        (Lang::Tr, RestoreIptv) => "Kanal listesi (IPTV)",
+        (Lang::En, RestoreIptv) => "Channel list (IPTV)",
+
+        (Lang::De, RestoreKeys) => "Tasten der Fernbedienung",
+        (Lang::Tr, RestoreKeys) => "Kumanda tuşları",
+        (Lang::En, RestoreKeys) => "Remote keys",
+
+        (Lang::De, RestoreVolume) => "Lautstärke (Start / höchste)",
+        (Lang::Tr, RestoreVolume) => "Ses (başlangıç / en yüksek)",
+        (Lang::En, RestoreVolume) => "Volume (start / maximum)",
+
+        (Lang::De, RestoreRouter) => "Router",
+        (Lang::Tr, RestoreRouter) => "Router",
+        (Lang::En, RestoreRouter) => "Router",
+
+        (Lang::De, RestoreNone) => "nicht in der Sicherung",
+        (Lang::Tr, RestoreNone) => "yedekte yok",
+        (Lang::En, RestoreNone) => "not in the backup",
+
+        (Lang::De, RestoreNeedsInstall) => "Mit Filmen geht das erst nach der Installation auf eine Festplatte. Bitte eine Sicherung ohne Filme verwenden.",
+        (Lang::Tr, RestoreNeedsInstall) => "Filmlerle birlikte ancak diske kurulumdan sonra olur. Lütfen filmsiz bir yedek kullanın.",
+        (Lang::En, RestoreNeedsInstall) => "With films this only works after installing to a disk. Please use a backup without films.",
+
+        (Lang::De, DevTitle) => "Entwicklermodus",
+        (Lang::Tr, DevTitle) => "Geliştirici modu",
+        (Lang::En, DevTitle) => "Developer mode",
+
+        (Lang::De, DevHint) => "Nur für Hilfe am Gerät: schaltet einen SSH-Zugang mit einem einmaligen Schlüssel ein, nur aus dem Heimnetz, über WireGuard und Tailscale. Er schaltet sich nach 8 Stunden von selbst aus.",
+        (Lang::Tr, DevHint) => "Yalnızca cihazda yardım için: tek seferlik bir anahtarla SSH erişimini açar, yalnızca ev ağından, WireGuard ve Tailscale üzerinden. 8 saat sonra kendiliğinden kapanır.",
+        (Lang::En, DevHint) => "Only for help on the device: switches on SSH access with a one-time key, only from the home network, over WireGuard and Tailscale. It switches itself off after 8 hours.",
+
+        (Lang::De, DevPassword) => "Passwort zur Bestätigung",
+        (Lang::Tr, DevPassword) => "Onay için şifre",
+        (Lang::En, DevPassword) => "Password to confirm",
+
+        (Lang::De, DevOn) => "Entwicklermodus einschalten",
+        (Lang::Tr, DevOn) => "Geliştirici modunu aç",
+        (Lang::En, DevOn) => "Switch developer mode on",
+
+        (Lang::De, DevOff) => "Entwicklermodus ausschalten",
+        (Lang::Tr, DevOff) => "Geliştirici modunu kapat",
+        (Lang::En, DevOff) => "Switch developer mode off",
+
+        (Lang::De, DevActive) => "Entwicklermodus aktiv – schaltet sich aus in",
+        (Lang::Tr, DevActive) => "Geliştirici modu açık – kapanmasına kalan",
+        (Lang::En, DevActive) => "Developer mode on – switches off in",
+
+        (Lang::De, DevSsh) => "Anmelden mit:",
+        (Lang::Tr, DevSsh) => "Giriş:",
+        (Lang::En, DevSsh) => "Sign in with:",
+
+        (Lang::De, DevKeyTitle) => "Schlüssel für SSH",
+        (Lang::Tr, DevKeyTitle) => "SSH anahtarı",
+        (Lang::En, DevKeyTitle) => "Key for SSH",
+
+        (Lang::De, DevKeyHint) => "Der Schlüssel kann nur einmal heruntergeladen werden, danach ist er vom Gerät gelöscht. Gut aufbewahren; beim nächsten Einschalten gibt es einen neuen. Vor dem ersten Anmelden: chmod 600 dede-tv-dev.key",
+        (Lang::Tr, DevKeyHint) => "Anahtar yalnızca bir kez indirilebilir, sonra cihazdan silinir. İyi saklayın; bir sonraki açılışta yeni bir anahtar verilir. İlk girişten önce: chmod 600 dede-tv-dev.key",
+        (Lang::En, DevKeyHint) => "The key can be downloaded only once, then it is deleted from the device. Keep it safe; switching on again makes a new one. Before the first sign-in: chmod 600 dede-tv-dev.key",
+
+        (Lang::De, DevKeyDownload) => "Schlüssel herunterladen",
+        (Lang::Tr, DevKeyDownload) => "Anahtarı indir",
+        (Lang::En, DevKeyDownload) => "Download the key",
+
+        (Lang::De, DevKeyGone) => "Der Schlüssel wurde schon heruntergeladen oder der Entwicklermodus ist aus.",
+        (Lang::Tr, DevKeyGone) => "Anahtar zaten indirildi veya geliştirici modu kapalı.",
+        (Lang::En, DevKeyGone) => "The key was already downloaded or developer mode is off.",
+
+        (Lang::De, DevOnDone) => "Der Entwicklermodus ist eingeschaltet.",
+        (Lang::Tr, DevOnDone) => "Geliştirici modu açıldı.",
+        (Lang::En, DevOnDone) => "Developer mode is on.",
+
+        (Lang::De, AudioTitle) => "Tonausgabe",
+        (Lang::Tr, AudioTitle) => "Ses çıkışı",
+        (Lang::En, AudioTitle) => "Sound output",
+
+        (Lang::De, AudioHint) => "Wo der Ton zu hören ist. Wird der Fernseher aus- und wieder eingeschaltet, kommt der Ton von selbst wieder dorthin. Nach dem Speichern prüft der Testton die Wahl.",
+        (Lang::Tr, AudioHint) => "Sesin nereden duyulacağı. Televizyon kapatılıp açıldığında ses kendiliğinden oraya döner. Kaydettikten sonra test sesiyle seçimi kontrol edin.",
+        (Lang::En, AudioHint) => "Where the sound is heard. When the TV is switched off and on again, the sound returns there by itself. After saving, the test tone checks the choice.",
+
+        (Lang::De, AudioAuto) => "Automatisch: der Fernseher, sobald er angeschlossen ist",
+        (Lang::Tr, AudioAuto) => "Otomatik: bağlandığı anda televizyon",
+        (Lang::En, AudioAuto) => "Automatic: the TV as soon as it is connected",
+
+        (Lang::De, AudioInternal) => "Eingebauter Lautsprecher",
+        (Lang::Tr, AudioInternal) => "Dahili hoparlör",
+        (Lang::En, AudioInternal) => "Built-in speaker",
+
+        (Lang::De, AudioTv) => "Fernseher",
+        (Lang::Tr, AudioTv) => "Televizyon",
+        (Lang::En, AudioTv) => "TV",
+
+        (Lang::De, AudioOutput) => "Ausgang",
+        (Lang::Tr, AudioOutput) => "Çıkış",
+        (Lang::En, AudioOutput) => "Output",
+
+        (Lang::De, AudioNotConnected) => "nichts angeschlossen",
+        (Lang::Tr, AudioNotConnected) => "bağlı değil",
+        (Lang::En, AudioNotConnected) => "nothing connected",
+
+        (Lang::De, AudioTest) => "Testton abspielen",
+        (Lang::Tr, AudioTest) => "Test sesi çal",
+        (Lang::En, AudioTest) => "Play test tone",
+
+        (Lang::De, AudioTestPlayed) => "Der Testton ist gleich zu hören.",
+        (Lang::Tr, AudioTestPlayed) => "Test sesi birazdan duyulacak.",
+        (Lang::En, AudioTestPlayed) => "The test tone will be heard in a moment.",
     }
 }
 

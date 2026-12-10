@@ -95,6 +95,69 @@ pub fn submit_maintenance(state: &Path, kind: &'static str) -> std::io::Result<S
 }
 
 /// Copy the running image onto `disk` (a name from install::disks).
+/// `remote-learn` {action}, `remote-clear` {action} or {all}.
+pub fn submit_control(
+    state: &Path,
+    kind: &'static str,
+    action: Option<&str>,
+) -> std::io::Result<String> {
+    match action {
+        Some(action) => queue(state, json!({ "kind": kind, "action": action })),
+        None => queue(state, json!({ "kind": kind, "all": true })),
+    }
+}
+
+pub fn submit_ipv6(state: &Path, router: &str, name: &str) -> std::io::Result<String> {
+    queue(
+        state,
+        json!({ "kind": "ipv6", "router": router, "name": name }),
+    )
+}
+
+/// `url` empty switches DynDNS off.
+pub fn submit_dyndns(state: &Path, url: &str) -> std::io::Result<String> {
+    queue(state, json!({ "kind": "dyndns", "url": url }))
+}
+
+pub fn submit_volume(state: &Path, start: u8, max: u8) -> std::io::Result<String> {
+    queue(
+        state,
+        json!({ "kind": "volume", "start": start, "max": max }),
+    )
+}
+
+/// Key and remote name answered to a `remote-learn` request.
+pub fn learned_key(state: &Path, id: &str) -> Option<(String, String)> {
+    let key = answer_field(state, id, "key")?;
+    let device = answer_field(state, id, "device_name").unwrap_or_default();
+    let printable = |s: &str| !s.chars().any(char::is_control);
+    (key.len() <= 32 && printable(&key) && device.len() <= 120 && printable(&device))
+        .then_some((key, device))
+}
+
+/// Settings from a backup; the helper validates every part again.
+pub fn submit_restore(state: &Path, settings: &crate::backup::Settings) -> std::io::Result<String> {
+    let mut request = settings.to_json();
+    let map = request.as_object_mut().expect("object");
+    map.remove("format");
+    map.remove("version");
+    for channel in map["channels"].as_array_mut().expect("array") {
+        channel.as_object_mut().expect("object").remove("order");
+    }
+    map.insert("kind".into(), json!("restore"));
+    queue(state, request)
+}
+
+/// `output`: `auto`, `internal` or `hdmi:<card>:<pin>` (audio::valid).
+pub fn submit_audio(state: &Path, output: &str) -> std::io::Result<String> {
+    queue(state, json!({ "kind": "audio", "output": output }))
+}
+
+/// `devmode-on` or `devmode-off`.
+pub fn submit_devmode(state: &Path, kind: &'static str) -> std::io::Result<String> {
+    queue(state, json!({ "kind": kind }))
+}
+
 pub fn submit_install(state: &Path, disk: &str) -> std::io::Result<String> {
     queue(state, json!({ "kind": "install", "disk": disk }))
 }
@@ -147,6 +210,20 @@ pub fn login_link(state: &Path, id: &str) -> Option<String> {
 
 /// Drop the device's private key from the answer once it was taken over.
 pub fn forget_peer(state: &Path, id: &str) -> std::io::Result<()> {
+    forget(state, id, "peer")
+}
+
+/// Private SSH key of the developer mode, answered once.
+pub fn dev_key(state: &Path, id: &str) -> Option<String> {
+    answer_field(state, id, "key")
+        .filter(|k| k.starts_with("-----BEGIN OPENSSH PRIVATE KEY-----") && k.len() <= 1024)
+}
+
+pub fn forget_dev_key(state: &Path, id: &str) -> std::io::Result<()> {
+    forget(state, id, "key")
+}
+
+fn forget(state: &Path, id: &str, name: &str) -> std::io::Result<()> {
     if !valid_id(id) {
         return Ok(());
     }
@@ -158,11 +235,17 @@ pub fn forget_peer(state: &Path, id: &str) -> std::io::Result<()> {
         return Ok(());
     };
     if let Some(map) = value.as_object_mut() {
-        if map.remove("peer").is_some() {
+        if map.remove(name).is_some() {
             write_private(&path, value.to_string().as_bytes())?;
         }
     }
     Ok(())
+}
+
+/// Seconds the developer mode stays on, from the helper's end time.
+pub fn devmode_left(until_file: &Path, now_unix: u64) -> Option<u64> {
+    let until: u64 = fs::read_to_string(until_file).ok()?.trim().parse().ok()?;
+    until.checked_sub(now_unix).filter(|left| *left > 0)
 }
 
 /// Same basic rule as the device: http(s), no blanks or control characters.

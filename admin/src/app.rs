@@ -1,15 +1,20 @@
 //! Request handling, independent of the HTTP server library.
 use crate::apply;
+use crate::audio;
 use crate::auth::{
     check_new_password, constant_time_eq, random_token, PasswordProblem, PasswordStore, Sessions,
     SetupCode, Throttle,
 };
+use crate::backup;
 use crate::channels::{self, Channel};
+use crate::controls;
 use crate::html::{self, Notice};
 use crate::i18n::{Lang, Text};
 use crate::install;
+use crate::ipv6;
 use crate::media;
 use crate::remote;
+use crate::tv;
 use crate::update;
 use std::fs;
 use std::net::IpAddr;
@@ -23,6 +28,9 @@ pub const LIVE_UPLOAD_MAX: u64 = 60 * 1024 * 1024;
 const SESSION_COOKIE: &str = "dede_session";
 const FORM_COOKIE: &str = "dede_form";
 const STYLE: &str = include_str!("../static/style.css");
+const LOGO: &str = include_str!("../static/logo.svg");
+const TV_JS: &str = include_str!("../static/tv.js");
+const CHANNELS_JS: &str = include_str!("../static/channels.js");
 
 pub struct Config {
     pub state_dir: PathBuf,
@@ -31,6 +39,10 @@ pub struct Config {
     pub channels_config: PathBuf,
     pub iptv_config: PathBuf,
     pub remote_config: PathBuf,
+    pub remote_control_config: PathBuf,
+    pub ipv6_config: PathBuf,
+    pub if_inet6: PathBuf,
+    pub dyndns_status: PathBuf,
     pub tailscale_config: PathBuf,
     pub update_state: PathBuf,
     pub version_file: PathBuf,
@@ -38,6 +50,17 @@ pub struct Config {
     pub sys_block: PathBuf,
     pub mounts: PathBuf,
     pub media_root: PathBuf,
+    /// dede-remote's socket for key presses from the browser.
+    pub press_socket: PathBuf,
+    /// dede-live's socket for the live picture.
+    pub live_socket: PathBuf,
+    /// End of the developer mode (unix time), written by the root helper.
+    pub devmode_until: PathBuf,
+    /// ALSA's view of the sound outputs (/proc/asound).
+    pub asound: PathBuf,
+    pub audio_config: PathBuf,
+    /// Channel start measurement, written by dede-measure.
+    pub measure_report: PathBuf,
 }
 
 pub struct Request {
@@ -67,6 +90,14 @@ impl Response {
         }
     }
 
+    pub fn empty(status: u16) -> Self {
+        Self {
+            status,
+            headers: Vec::new(),
+            body: Vec::new(),
+        }
+    }
+
     pub fn forbidden(body: String) -> Self {
         Self::html(403, body)
     }
@@ -91,7 +122,7 @@ impl Response {
         for (name, value) in [
             (
                 "Content-Security-Policy",
-                "default-src 'none'; style-src 'self'; img-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+                "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self'; img-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
             ),
             ("X-Content-Type-Options", "nosniff"),
             ("X-Frame-Options", "DENY"),
@@ -171,12 +202,33 @@ impl App {
                 headers: vec![("Content-Type", "text/css; charset=utf-8".into())],
                 body: STYLE.as_bytes().to_vec(),
             },
+            ("GET", "/tv.js") => Response {
+                status: 200,
+                headers: vec![("Content-Type", "text/javascript; charset=utf-8".into())],
+                body: TV_JS.as_bytes().to_vec(),
+            },
+            ("GET", "/channels.js") => Response {
+                status: 200,
+                headers: vec![("Content-Type", "text/javascript; charset=utf-8".into())],
+                body: CHANNELS_JS.as_bytes().to_vec(),
+            },
+            ("GET", "/logo.svg") => Response {
+                status: 200,
+                headers: vec![("Content-Type", "image/svg+xml".into())],
+                body: LOGO.as_bytes().to_vec(),
+            },
+            // The tab icon cannot follow the page colours: the tint of light mode.
+            ("GET", "/favicon.svg") => Response {
+                status: 200,
+                headers: vec![("Content-Type", "image/svg+xml".into())],
+                body: LOGO.replace("currentColor", "#a8650a").into_bytes(),
+            },
             ("GET", "/") => {
                 if !self.passwords.is_set() {
                     Response::redirect("/setup")
                 } else if let Some(token) = session {
                     let csrf = self.sessions.get(&token, now).unwrap().csrf.clone();
-                    Response::html(200, html::home(lang, &csrf, None))
+                    self.with_devmode(lang, Response::html(200, html::home(lang, &csrf, None)))
                 } else {
                     Response::redirect("/login")
                 }
@@ -220,12 +272,73 @@ impl App {
             _ => match session {
                 Some(token) => {
                     let csrf = self.sessions.get(&token, now).unwrap().csrf.clone();
-                    self.signed_in(request, lang, &csrf)
+                    let reply = self.signed_in(request, lang, &csrf);
+                    self.with_devmode(lang, reply)
                 }
                 None if self.passwords.is_set() => Response::redirect("/login"),
                 None => Response::redirect("/setup"),
             },
         }
+    }
+
+    fn devmode_left(&self) -> Option<u64> {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs());
+        apply::devmode_left(&self.config.devmode_until, now)
+    }
+
+    /// While the developer mode is on, every signed-in page says so.
+    fn with_devmode(&self, lang: Lang, mut reply: Response) -> Response {
+        let Some(left) = self.devmode_left() else {
+            return reply;
+        };
+        let page = reply
+            .headers
+            .iter()
+            .any(|(name, value)| *name == "Content-Type" && value.starts_with("text/html"));
+        if page {
+            let banner = format!("<body>\n{}", html::devmode_banner(lang, left));
+            reply.body = String::from_utf8_lossy(&reply.body)
+                .replacen("<body>\n", &banner, 1)
+                .into_bytes();
+        }
+        reply
+    }
+
+    fn controls_page(
+        &self,
+        lang: Lang,
+        csrf: &str,
+        state: &controls::State,
+        notice: Option<Notice>,
+    ) -> String {
+        let outputs = audio::outputs(&self.config.asound);
+        let chosen = audio::choice(&self.config.audio_config);
+        html::controls(lang, csrf, state, (&outputs, &chosen), notice)
+    }
+
+    fn system_page(
+        &self,
+        request: &Request,
+        lang: Lang,
+        csrf: &str,
+        notice: Option<Notice>,
+    ) -> Response {
+        let devmode = self
+            .devmode_left()
+            .map(|left| (left, ssh_host(request.host.as_deref())));
+        Response::html(
+            200,
+            html::system(
+                lang,
+                csrf,
+                self.film_bytes(),
+                measure_report(&self.config.measure_report).is_some(),
+                devmode,
+                notice,
+            ),
+        )
     }
 
     /// Session token's CSRF value if the request carries a valid session.
@@ -259,6 +372,84 @@ impl App {
         media::channel_dir(&self.config.media_root, &channel.folder).ok()
     }
 
+    /// Everything a backup holds; with `films` also every film.
+    pub fn backup_plan(&self, films: bool) -> Option<(Vec<u8>, Vec<backup::Film>)> {
+        let list = self.channel_list().ok()?;
+        let mut settings = backup::Settings {
+            language: Some(self.lang().code().to_string()),
+            ..backup::Settings::default()
+        };
+        let mut items = Vec::new();
+        for channel in &list {
+            let dir = media::channel_dir(&self.config.media_root, &channel.folder);
+            let found = dir
+                .as_ref()
+                .ok()
+                .and_then(|d| media::list(d).ok())
+                .unwrap_or_default();
+            settings.order.insert(
+                channel.folder.clone(),
+                found.iter().map(|f| f.name.clone()).collect(),
+            );
+            if let (true, Ok(dir)) = (films, &dir) {
+                items.extend(found.into_iter().map(|f| backup::Film {
+                    folder: channel.folder.clone(),
+                    path: dir.join(&f.name),
+                    name: f.name,
+                    bytes: f.bytes,
+                }));
+            }
+        }
+        settings.channels = list;
+        let iptv = fs::read_to_string(&self.config.iptv_config).unwrap_or_default();
+        let value = |key: &str| {
+            iptv.lines()
+                .find_map(|l| l.trim().strip_prefix(key))
+                .map(str::to_string)
+        };
+        settings.iptv = value("M3U_URL=").map(|m3u| (m3u, value("EPG_URL=").unwrap_or_default()));
+        if self.config.remote_control_config.exists() {
+            settings.remote = Some(controls::read(&self.config.remote_control_config));
+        }
+        if self.config.ipv6_config.exists() {
+            let state = self.ipv6_state();
+            settings.ipv6 = Some((
+                state.router.key().to_string(),
+                state.name.unwrap_or_default(),
+            ));
+        }
+        // Only what a restore accepts goes into the file.
+        backup::Settings::from_json(&settings.to_json())?;
+        Some((serde_json::to_vec_pretty(&settings.to_json()).ok()?, items))
+    }
+
+    /// Where a restore upload is staged; older stages are removed.
+    pub fn new_stage(&self) -> Option<(String, PathBuf)> {
+        backup::remove_stages(&self.config.media_root);
+        let token = random_token();
+        let dir = self
+            .config
+            .media_root
+            .join(format!("{}{token}", backup::STAGE_PREFIX));
+        fs::create_dir(&dir).ok()?;
+        Some((token, dir))
+    }
+
+    fn film_bytes(&self) -> u64 {
+        self.backup_plan(true)
+            .map(|(_, films)| films.iter().map(|f| f.bytes).sum())
+            .unwrap_or(0)
+    }
+
+    /// Free and total bytes for films.
+    fn space(&self) -> Option<(u64, u64)> {
+        media::space(&self.config.media_root)
+    }
+
+    pub fn live_socket(&self) -> PathBuf {
+        self.config.live_socket.clone()
+    }
+
     pub fn lang_now(&self) -> Lang {
         self.lang()
     }
@@ -278,10 +469,26 @@ impl App {
         let parts: Vec<&str> = request.path.trim_matches('/').split('/').collect();
         match parts.as_slice() {
             ["channels"] => match self.channel_list() {
-                Ok(list) => Response::html(200, html::channels(lang, csrf, &list, notice)),
+                Ok(list) => {
+                    let films: Vec<usize> = list
+                        .iter()
+                        .map(|c| {
+                            media::channel_dir(&self.config.media_root, &c.folder)
+                                .and_then(|d| media::list(&d))
+                                .map_or(0, |f| f.len())
+                        })
+                        .collect();
+                    Response::html(200, html::channels(lang, csrf, &list, &films, notice))
+                }
                 Err(()) => Response::html(
                     500,
-                    html::channels(lang, csrf, &[], Some(Notice::Error(Text::ConfigUnreadable))),
+                    html::channels(
+                        lang,
+                        csrf,
+                        &[],
+                        &[],
+                        Some(Notice::Error(Text::ConfigUnreadable)),
+                    ),
                 ),
             },
             ["channels", "new"] => {
@@ -296,14 +503,55 @@ impl App {
                 let notice = notice.or_else(|| {
                     (!self.media_kept()).then_some(Notice::Error(Text::UploadNeedsInstall))
                 });
-                Response::html(200, html::channel(lang, csrf, &channel, &films, notice))
+                Response::html(
+                    200,
+                    html::channel(lang, csrf, &channel, &films, self.space(), notice),
+                )
             }
+            ["tv"] => Response::html(200, html::tv(lang, csrf, notice)),
             ["language"] => Response::html(200, html::language(lang, csrf)),
+            ["controls"] => {
+                let state = controls::read(&self.config.remote_control_config);
+                Response::html(200, self.controls_page(lang, csrf, &state, notice))
+            }
             ["iptv"] => {
                 let host = apply::iptv_host(&self.config.iptv_config);
                 Response::html(200, html::iptv(lang, csrf, host.as_deref(), None))
             }
-            ["system"] => Response::html(200, html::system(lang, csrf, notice)),
+            ["system"] => self.system_page(request, lang, csrf, notice),
+            ["system", "measure.txt"] => match measure_report(&self.config.measure_report) {
+                Some(report) => Response {
+                    status: 200,
+                    headers: vec![
+                        ("Content-Type", "text/plain; charset=utf-8".into()),
+                        (
+                            "Content-Disposition",
+                            r#"attachment; filename="dede-tv-messung.txt""#.into(),
+                        ),
+                        ("Cache-Control", "no-store".into()),
+                    ],
+                    body: report,
+                },
+                None => Response::redirect("/system"),
+            },
+            ["system", "restore", token] => {
+                let Some(stage) = backup::stage_dir(&self.config.media_root, token) else {
+                    return Response::redirect("/system");
+                };
+                match backup::read_stage(&stage) {
+                    Some(settings) => Response::html(
+                        200,
+                        html::restore_preview(
+                            lang,
+                            csrf,
+                            token,
+                            &settings,
+                            backup::staged_films(&stage),
+                        ),
+                    ),
+                    None => Response::redirect("/system?n=restore-bad"),
+                }
+            }
             ["install"] => {
                 let started = query_value(&request.query, "n").as_deref() == Some("started");
                 Response::html(200, self.install_page(lang, csrf, started, notice))
@@ -313,8 +561,16 @@ impl App {
                 let started = query_value(&request.query, "n").as_deref() == Some("started");
                 Response::html(200, html::updates(lang, csrf, &state, started))
             }
+            ["remote", "ipv6"] => {
+                Response::html(200, html::ipv6(lang, csrf, &self.ipv6_state(), notice))
+            }
             ["remote"] => {
-                let state = remote::read(&self.config.remote_config);
+                let mut state = remote::read(&self.config.remote_config);
+                // New devices use the IPv6 name (DynDNS or MyFRITZ!) once one
+                // is set: with DS-Lite an older address no longer reaches home.
+                if let Some(name) = self.ipv6_state().name {
+                    state.endpoint = Some(format!("{name}:51820"));
+                }
                 let home = request
                     .host
                     .as_deref()
@@ -332,6 +588,9 @@ impl App {
                             || b == "/language"
                             || b == "/iptv"
                             || b == "/remote"
+                            || b == "/controls"
+                            || b == "/remote/ipv6"
+                            || b == "/system"
                     })
                     .unwrap_or("/channels".into());
                 let state = match apply::outcome(&self.config.state_dir, id) {
@@ -342,6 +601,16 @@ impl App {
                         }
                         if let Some(link) = apply::login_link(&self.config.state_dir, id) {
                             return Response::html(200, html::tailscale_login(lang, csrf, &link));
+                        }
+                        if let Some((key, device)) = apply::learned_key(&self.config.state_dir, id)
+                        {
+                            return Response::html(
+                                200,
+                                html::control_learned(lang, csrf, &key, &device),
+                            );
+                        }
+                        if apply::dev_key(&self.config.state_dir, id).is_some() {
+                            return Response::html(200, html::devmode_key(lang, csrf, id));
                         }
                         if let Some(peer) = apply::peer_config(&self.config.state_dir, id) {
                             return Response::html(
@@ -443,6 +712,14 @@ impl App {
         html::install(lang, csrf, &self.install_disks(), &state, started, notice)
     }
 
+    fn ipv6_state(&self) -> ipv6::State {
+        ipv6::read(
+            &self.config.ipv6_config,
+            &self.config.if_inet6,
+            &self.config.dyndns_status,
+        )
+    }
+
     fn queued(
         &self,
         queued: std::io::Result<String>,
@@ -476,6 +753,48 @@ impl App {
             }
             return Response::redirect("/remote");
         }
+        if let ["remote", "ipv6", what @ ..] = parts.as_slice() {
+            let queued = match what {
+                [] => {
+                    let router = ipv6::Router::parse(field(form, "router"));
+                    let name = field(form, "name").trim().to_ascii_lowercase();
+                    match router {
+                        Some(router) if name.is_empty() || ipv6::valid_hostname(&name) => {
+                            apply::submit_ipv6(&self.config.state_dir, router.key(), &name)
+                        }
+                        _ => {
+                            return Response::html(
+                                200,
+                                html::ipv6(
+                                    lang,
+                                    csrf,
+                                    &self.ipv6_state(),
+                                    Some(Notice::Error(Text::V6NameInvalid)),
+                                ),
+                            )
+                        }
+                    }
+                }
+                ["dyndns"] => {
+                    let url = field(form, "url").trim();
+                    if !ipv6::valid_update_url(url) {
+                        return Response::html(
+                            200,
+                            html::ipv6(
+                                lang,
+                                csrf,
+                                &self.ipv6_state(),
+                                Some(Notice::Error(Text::V6UrlInvalid)),
+                            ),
+                        );
+                    }
+                    apply::submit_dyndns(&self.config.state_dir, url)
+                }
+                ["dyndns-off"] => apply::submit_dyndns(&self.config.state_dir, ""),
+                _ => return Response::redirect("/remote/ipv6"),
+            };
+            return self.queued(queued, "/remote/ipv6", request, "IPv6 setting");
+        }
         if parts.as_slice() == ["remote", "add"] {
             let (name, endpoint) = (field(form, "name").trim(), field(form, "endpoint").trim());
             if !remote::valid_name(name) || !remote::valid_endpoint(endpoint) {
@@ -499,6 +818,82 @@ impl App {
                 request,
                 "WireGuard device",
             );
+        }
+        if parts.as_slice() == ["tv", "key"] {
+            // The page's script asks for "js=1" and gets no page back.
+            let script = field(form, "js") == "1";
+            return match tv::press(&self.config.press_socket, field(form, "action")) {
+                Ok(()) if script => Response::empty(204),
+                Ok(()) => Response::redirect("/tv"),
+                Err(e) if e.kind() == std::io::ErrorKind::InvalidInput => {
+                    Response::html(400, html::rejected(lang))
+                }
+                Err(_) if script => Response::empty(503),
+                Err(_) => Response::redirect("/tv?n=tv-offline"),
+            };
+        }
+        if let ["controls", "audio", what @ ..] = parts.as_slice() {
+            return match what {
+                [] => {
+                    let output = field(form, "output");
+                    if !audio::valid(output) {
+                        return Response::redirect("/controls");
+                    }
+                    self.queued(
+                        apply::submit_audio(&self.config.state_dir, output),
+                        "/controls",
+                        request,
+                        "sound output",
+                    )
+                }
+                ["test"] => {
+                    // Kodi's setup service plays the tone (group dede reads it).
+                    match fs::write(self.config.runtime_dir.join("audio-test"), b"test\n") {
+                        Ok(()) => Response::redirect("/controls?n=audio-test"),
+                        Err(e) => {
+                            eprintln!("dede-tv-admin: cannot ask for the test tone: {e}");
+                            Response::redirect("/controls?n=save-failed")
+                        }
+                    }
+                }
+                _ => Response::html(404, html::rejected(lang)),
+            };
+        }
+        if let ["controls", what] = parts.as_slice() {
+            let action = field(form, "action");
+            let known = controls::ACTIONS.contains(&action);
+            let queued = match *what {
+                "learn" if known => {
+                    apply::submit_control(&self.config.state_dir, "remote-learn", Some(action))
+                }
+                "clear" if known => {
+                    apply::submit_control(&self.config.state_dir, "remote-clear", Some(action))
+                }
+                "clear-all" => apply::submit_control(&self.config.state_dir, "remote-clear", None),
+                "volume" => {
+                    let start = field(form, "start").trim().parse::<u8>();
+                    let max = field(form, "max").trim().parse::<u8>();
+                    match (start, max) {
+                        (Ok(start), Ok(max)) if (10..=100).contains(&max) && start <= max => {
+                            apply::submit_volume(&self.config.state_dir, start, max)
+                        }
+                        _ => {
+                            let state = controls::read(&self.config.remote_control_config);
+                            return Response::html(
+                                200,
+                                self.controls_page(
+                                    lang,
+                                    csrf,
+                                    &state,
+                                    Some(Notice::Error(Text::CtlVolumeInvalid)),
+                                ),
+                            );
+                        }
+                    }
+                }
+                _ => return Response::redirect("/controls"),
+            };
+            return self.queued(queued, "/controls", request, "remote control change");
         }
         if parts.as_slice() == ["install"] {
             let disk = field(form, "disk");
@@ -546,9 +941,40 @@ impl App {
                 }
             };
         }
+        if let ["system", "restore", token, rest @ ..] = parts.as_slice() {
+            let Some(stage) = backup::stage_dir(&self.config.media_root, token) else {
+                return Response::redirect("/system");
+            };
+            let settings = backup::read_stage(&stage);
+            let cancel = rest == ["cancel"];
+            let Some(settings) = settings.filter(|_| !cancel && rest.is_empty()) else {
+                let _ = fs::remove_dir_all(&stage);
+                return Response::redirect(if cancel {
+                    "/system"
+                } else {
+                    "/system?n=restore-bad"
+                });
+            };
+            let placed = backup::place_films(&stage, &self.config.media_root, &settings);
+            let _ = fs::remove_dir_all(&stage);
+            if let Err(e) = placed {
+                eprintln!("dede-tv-admin: restoring films failed: {e}");
+                return Response::redirect("/system?n=save-failed");
+            }
+            return self.queued(
+                apply::submit_restore(&self.config.state_dir, &settings),
+                "/system",
+                request,
+                "restore",
+            );
+        }
+        if let ["system", "devmode", what @ ..] = parts.as_slice() {
+            return self.post_devmode(request, lang, csrf, form, what);
+        }
         if let ["system", action] = parts.as_slice() {
             let kind = match *action {
                 "diagnostics" => "diagnostics",
+                "measure" => "measure",
                 "restart-tv" => "restart-tv",
                 "reboot" => "reboot",
                 _ => return Response::html(404, html::rejected(lang)),
@@ -640,7 +1066,13 @@ impl App {
         let Ok(mut list) = self.channel_list() else {
             return Response::html(
                 500,
-                html::channels(lang, csrf, &[], Some(Notice::Error(Text::ConfigUnreadable))),
+                html::channels(
+                    lang,
+                    csrf,
+                    &[],
+                    &[],
+                    Some(Notice::Error(Text::ConfigUnreadable)),
+                ),
             );
         };
         match parts.as_slice() {
@@ -703,6 +1135,63 @@ impl App {
                 );
                 self.submit(&list, "/channels", false)
             }
+            ["channels", n, "edit"] => {
+                let Some((channel, films)) = self.channel_with_films(n) else {
+                    return Response::html(404, html::rejected(lang));
+                };
+                let name = field(form, "name").trim().to_string();
+                let problem = |text| {
+                    let mut shown = channel.clone();
+                    shown.name = name.clone();
+                    Response::html(
+                        200,
+                        html::channel(
+                            lang,
+                            csrf,
+                            &shown,
+                            &films,
+                            self.space(),
+                            Some(Notice::Error(text)),
+                        ),
+                    )
+                };
+                let number = match channels::check_edit(
+                    &list,
+                    channel.number,
+                    &name,
+                    channels::parse_number(field(form, "number")),
+                ) {
+                    Ok(n) => n,
+                    Err(channels::Problem::Name) => return problem(Text::NameInvalid),
+                    Err(channels::Problem::NumberTaken) => return problem(Text::NumberTaken),
+                    Err(_) => return problem(Text::NumberInvalid),
+                };
+                for c in list.iter_mut().filter(|c| c.number == channel.number) {
+                    c.name = name.clone();
+                    c.number = number;
+                }
+                eprintln!(
+                    "dede-tv-admin: channel {} renamed or renumbered from {}",
+                    channel.number, request.remote
+                );
+                self.submit(&list, &format!("/channels/{number}"), false)
+            }
+            ["channels", n, "films", "move"] => {
+                let Some((channel, _)) = self.channel_with_films(n) else {
+                    return Response::html(404, html::rejected(lang));
+                };
+                let up = field(form, "to") == "up";
+                let back = format!("/channels/{}", channel.number);
+                match media::channel_dir(&self.config.media_root, &channel.folder)
+                    .and_then(|dir| media::move_film(&dir, field(form, "film"), up))
+                {
+                    Ok(()) => Response::redirect(&format!("{back}?n=order-saved")),
+                    Err(e) => {
+                        eprintln!("dede-tv-admin: cannot change the film order: {e}");
+                        Response::redirect(&format!("{back}?n=failed"))
+                    }
+                }
+            }
             ["channels", n, "films", "delete"] => {
                 let Some((channel, _)) = self.channel_with_films(n) else {
                     return Response::html(404, html::rejected(lang));
@@ -719,6 +1208,82 @@ impl App {
                         self.send_films(channel.number)
                     }
                     Err(_) => Response::redirect(&format!("{back}?n=failed")),
+                }
+            }
+            _ => Response::html(404, html::rejected(lang)),
+        }
+    }
+
+    fn post_devmode(
+        &mut self,
+        request: &Request,
+        lang: Lang,
+        csrf: &str,
+        form: &[(String, String)],
+        what: &[&str],
+    ) -> Response {
+        let state = &self.config.state_dir;
+        match what {
+            ["on"] => {
+                let now = Instant::now();
+                if !self.throttle.allowed(request.remote, now) {
+                    return self.system_page(
+                        request,
+                        lang,
+                        csrf,
+                        Some(Notice::Error(Text::TooManyAttempts)),
+                    );
+                }
+                if !self.passwords.verify(field(form, "password")) {
+                    self.throttle.failed(request.remote, now);
+                    eprintln!(
+                        "dede-tv-admin: developer mode refused (password) from {}",
+                        request.remote
+                    );
+                    return self.system_page(
+                        request,
+                        lang,
+                        csrf,
+                        Some(Notice::Error(Text::WrongPassword)),
+                    );
+                }
+                self.throttle.succeeded(request.remote);
+                self.queued(
+                    apply::submit_devmode(state, "devmode-on"),
+                    "/system",
+                    request,
+                    "developer mode",
+                )
+            }
+            ["off"] => self.queued(
+                apply::submit_devmode(state, "devmode-off"),
+                "/system",
+                request,
+                "developer mode off",
+            ),
+            ["key", id] => {
+                let Some(key) = apply::dev_key(state, id) else {
+                    return Response::redirect("/system?n=dev-key-gone");
+                };
+                if let Err(e) = apply::forget_dev_key(state, id) {
+                    eprintln!("dede-tv-admin: cannot delete the developer key: {e}");
+                    return Response::redirect("/system?n=save-failed");
+                }
+                eprintln!(
+                    "dede-tv-admin: developer key downloaded from {}",
+                    request.remote
+                );
+                Response {
+                    status: 200,
+                    headers: vec![
+                        ("Content-Type", "application/octet-stream".into()),
+                        (
+                            "Content-Disposition",
+                            r#"attachment; filename="dede-tv-dev.key""#.into(),
+                        ),
+                        ("Cache-Control", "no-store".into()),
+                    ],
+                    body: key.into_bytes(),
                 }
             }
             _ => Response::html(404, html::rejected(lang)),
@@ -820,7 +1385,31 @@ fn notice_from_query(query: &str) -> Option<Notice> {
         "failed" => Some(Notice::Error(Text::UploadFailed)),
         "needs-install" => Some(Notice::Error(Text::UploadNeedsInstall)),
         "save-failed" => Some(Notice::Error(Text::SavingFailed)),
+        "tv-offline" => Some(Notice::Error(Text::TvOffline)),
+        "order-saved" => Some(Notice::Ok(Text::OrderSaved)),
+        "restore-bad" => Some(Notice::Error(Text::RestoreBad)),
+        "restore-needs-install" => Some(Notice::Error(Text::RestoreNeedsInstall)),
+        "dev-key-gone" => Some(Notice::Error(Text::DevKeyGone)),
+        "audio-test" => Some(Notice::Ok(Text::AudioTestPlayed)),
         _ => None,
+    }
+}
+
+/// Address for the SSH hint: the console's host without its port.
+fn ssh_host(host: Option<&str>) -> String {
+    let host = host.unwrap_or_default();
+    let bare = match host.strip_prefix('[') {
+        Some(rest) => rest.split(']').next().unwrap_or_default(),
+        None => host.split(':').next().unwrap_or_default(),
+    };
+    if !bare.is_empty()
+        && bare
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || ".-:".contains(c))
+    {
+        bare.to_string()
+    } else {
+        "dede-tv".to_string()
     }
 }
 
@@ -911,6 +1500,12 @@ fn percent_decode(input: &[u8]) -> Option<String> {
     String::from_utf8(out).ok()
 }
 
+/// The last channel start measurement (plain text, bounded).
+fn measure_report(path: &std::path::Path) -> Option<Vec<u8>> {
+    let report = fs::read(path).ok()?;
+    (!report.is_empty() && report.len() <= 256 * 1024).then_some(report)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -938,6 +1533,10 @@ mod tests {
             channels_config: dir.join("virtual-channels.conf"),
             iptv_config: dir.join("iptv.conf"),
             remote_config: dir.join("remote.conf"),
+            remote_control_config: dir.join("remote-control.conf"),
+            ipv6_config: dir.join("ipv6.conf"),
+            if_inet6: dir.join("if_inet6"),
+            dyndns_status: dir.join("dyndns-status.json"),
             tailscale_config: dir.join("tailscale.conf"),
             update_state: dir.join("update.conf"),
             version_file: dir.join("version"),
@@ -945,6 +1544,12 @@ mod tests {
             sys_block: dir.join("sys-block"),
             mounts: dir.join("mounts"),
             media_root: dir.join("media"),
+            press_socket: dir.join("press.sock"),
+            live_socket: dir.join("live.sock"),
+            devmode_until: dir.join("devmode-until"),
+            asound: dir.join("asound"),
+            audio_config: dir.join("audio.conf"),
+            measure_report: dir.join("measure.txt"),
         });
         Fixture { app, dir }
     }
@@ -1261,6 +1866,150 @@ mod tests {
     }
 
     #[test]
+    fn developer_mode_needs_the_password_and_its_key_downloads_once() {
+        let mut f = fixture();
+        let (cookie, csrf) = signed_in(&mut f);
+        let refused = post(
+            &mut f.app,
+            "/system/devmode/on",
+            &cookie,
+            &format!("csrf={csrf}&password=falsch"),
+        );
+        assert!(
+            text(&refused).contains(&html::escape(crate::i18n::t(Lang::De, Text::WrongPassword)))
+        );
+        assert!(
+            !f.dir.join("state/requests").exists()
+                || fs::read_dir(f.dir.join("state/requests"))
+                    .unwrap()
+                    .next()
+                    .is_none()
+        );
+        let on = post(
+            &mut f.app,
+            "/system/devmode/on",
+            &cookie,
+            &format!("csrf={csrf}&password=Mein+Passwort%21"),
+        );
+        assert!(header(&on, "Location").unwrap().ends_with("?back=/system"));
+        let request = pending_request(&f);
+        assert_eq!(request["kind"], "devmode-on");
+        // The helper answers with the key and the end time.
+        let id = request["id"].as_str().unwrap().to_string();
+        fs::create_dir_all(f.dir.join("state/results")).unwrap();
+        let key = "-----BEGIN OPENSSH PRIVATE KEY-----\nabc\n-----END OPENSSH PRIVATE KEY-----\n";
+        fs::write(
+            f.dir.join(format!("state/results/{id}.json")),
+            serde_json::json!({"id": id, "ok": true, "key": key}).to_string(),
+        )
+        .unwrap();
+        let until = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs()
+            + 8 * 3600;
+        fs::write(f.dir.join("devmode-until"), format!("{until}\n")).unwrap();
+        let page = text(&get(&mut f.app, &format!("/apply/{id}"), Some(&cookie)));
+        assert!(page.contains(&format!(r#"action="/system/devmode/key/{id}""#)));
+        assert!(page.contains(r#"<p class="devmode">"#));
+        assert!(!page.contains("PRIVATE KEY"));
+        let download = post(
+            &mut f.app,
+            &format!("/system/devmode/key/{id}"),
+            &cookie,
+            &format!("csrf={csrf}"),
+        );
+        assert_eq!(text(&download), key);
+        assert!(header(&download, "Content-Disposition")
+            .unwrap()
+            .contains("dede-tv-dev.key"));
+        let again = post(
+            &mut f.app,
+            &format!("/system/devmode/key/{id}"),
+            &cookie,
+            &format!("csrf={csrf}"),
+        );
+        assert_eq!(header(&again, "Location"), Some("/system?n=dev-key-gone"));
+        assert!(
+            !fs::read_to_string(f.dir.join(format!("state/results/{id}.json")))
+                .unwrap()
+                .contains("PRIVATE")
+        );
+        // While on: the system page says how to sign in and offers "off".
+        let system = text(&get(&mut f.app, "/system", Some(&cookie)));
+        assert!(system.contains("8 Std. 0 Min."));
+        assert!(system.contains("root@tv"));
+        assert!(system.contains(r#"action="/system/devmode/off""#));
+        post(
+            &mut f.app,
+            "/system/devmode/off",
+            &cookie,
+            &format!("csrf={csrf}"),
+        );
+        assert_eq!(pending_request(&f)["kind"], "devmode-off");
+        fs::remove_file(f.dir.join("devmode-until")).unwrap();
+        let system = text(&get(&mut f.app, "/system", Some(&cookie)));
+        assert!(!system.contains(r#"class="devmode""#));
+        assert!(system.contains(r#"action="/system/devmode/on""#));
+    }
+
+    #[test]
+    fn sound_output_choice_and_test_tone() {
+        let mut f = fixture();
+        let (cookie, csrf) = signed_in(&mut f);
+        let card = f.dir.join("asound/card0");
+        fs::create_dir_all(&card).unwrap();
+        fs::write(card.join("id"), "PCH\n").unwrap();
+        fs::write(
+            card.join("eld#3.0"),
+            "monitor_present\t\t1\neld_valid\t\t1\nmonitor_name\t\tBeyond TV\n",
+        )
+        .unwrap();
+        let page = text(&get(&mut f.app, "/controls", Some(&cookie)));
+        assert!(page.contains(r#"name="output" value="auto" checked"#));
+        assert!(page.contains(r#"value="hdmi:PCH:0"> Fernseher: Beyond TV (Ausgang 1)"#));
+        assert!(page.contains(r#"name="output" value="internal""#));
+        let bad = post(
+            &mut f.app,
+            "/controls/audio",
+            &cookie,
+            &format!("csrf={csrf}&output=hdmi%3A..%3A0"),
+        );
+        assert_eq!(header(&bad, "Location"), Some("/controls"));
+        let saved = post(
+            &mut f.app,
+            "/controls/audio",
+            &cookie,
+            &format!("csrf={csrf}&output=hdmi%3APCH%3A0"),
+        );
+        assert!(header(&saved, "Location").unwrap().starts_with("/apply/"));
+        let request = pending_request(&f);
+        assert_eq!(
+            (request["kind"].as_str(), request["output"].as_str()),
+            (Some("audio"), Some("hdmi:PCH:0"))
+        );
+        fs::write(f.dir.join("audio.conf"), "AUDIO_OUTPUT=internal\n").unwrap();
+        let page = text(&get(&mut f.app, "/controls", Some(&cookie)));
+        assert!(page.contains(r#"value="internal" checked"#));
+        let test = post(
+            &mut f.app,
+            "/controls/audio/test",
+            &cookie,
+            &format!("csrf={csrf}"),
+        );
+        assert_eq!(header(&test, "Location"), Some("/controls?n=audio-test"));
+        assert!(f.dir.join("run/audio-test").exists());
+    }
+
+    #[test]
+    fn ssh_hint_uses_the_console_address() {
+        assert_eq!(ssh_host(Some("192.168.178.20:8080")), "192.168.178.20");
+        assert_eq!(ssh_host(Some("[fd00::5]:8080")), "fd00::5");
+        assert_eq!(ssh_host(Some("<script>")), "dede-tv");
+        assert_eq!(ssh_host(None), "dede-tv");
+    }
+
+    #[test]
     fn channel_pages_require_a_session() {
         let mut f = fixture();
         complete_setup(&mut f);
@@ -1374,7 +2123,7 @@ mod tests {
         .unwrap();
         assert!(f.app.media_kept());
         let page = text(&get(&mut f.app, "/channels/5", Some(&cookie)));
-        assert!(!page.contains("bis 60 MB"));
+        assert!(!page.contains(r#"role="alert""#));
         let reply = post(
             &mut f.app,
             "/channels/5/films/delete",
@@ -1433,6 +2182,179 @@ mod tests {
         assert_eq!(f.app.session_csrf(Some("dede_session=nope")), None);
         assert_eq!(f.app.upload_target(5), Some(f.dir.join("media/film")));
         assert_eq!(f.app.upload_target(6), None);
+    }
+
+    #[test]
+    fn ipv6_router_name_and_dyndns() {
+        let mut f = fixture();
+        let (cookie, csrf) = signed_in(&mut f);
+        fs::write(
+            f.dir.join("if_inet6"),
+            "2a0212340000000002112233fe445566 02 40 00 00   enp0s3\n",
+        )
+        .unwrap();
+        let page = text(&get(&mut f.app, "/remote/ipv6", Some(&cookie)));
+        assert!(page.contains("2a02:1234::211:2233:fe44:5566"));
+        assert!(page.contains(r#"value="vodafone" checked"#) && page.contains("Host Exposure"));
+        assert!(text(&get(&mut f.app, "/remote", Some(&cookie))).contains(r#"href="/remote/ipv6""#));
+
+        post(
+            &mut f.app,
+            "/remote/ipv6",
+            &cookie,
+            &format!("csrf={csrf}&router=fritzbox&name=Dede-TV.abc.myfritz.net"),
+        );
+        let request = pending_request(&f);
+        assert_eq!(
+            (
+                request["kind"].as_str(),
+                request["router"].as_str(),
+                request["name"].as_str()
+            ),
+            (
+                Some("ipv6"),
+                Some("fritzbox"),
+                Some("dede-tv.abc.myfritz.net")
+            )
+        );
+        fs::write(
+            f.dir.join("ipv6.conf"),
+            "ROUTER=fritzbox\nNAME=dede-tv.abc.myfritz.net\nDYNDNS=off\n",
+        )
+        .unwrap();
+        assert!(text(&get(&mut f.app, "/remote/ipv6", Some(&cookie))).contains("MyFRITZ!"));
+        // New WireGuard devices get the name as their suggested address,
+        // also over an address used for earlier devices.
+        fs::write(
+            f.dir.join("remote.conf"),
+            "WG_ENDPOINT=old.example.org:51820\n",
+        )
+        .unwrap();
+        assert!(text(&get(&mut f.app, "/remote", Some(&cookie)))
+            .contains(r#"value="dede-tv.abc.myfritz.net:51820""#));
+
+        for body in ["router=speedport&name=", "router=vodafone&name=bad+name"] {
+            let page = text(&post(
+                &mut f.app,
+                "/remote/ipv6",
+                &cookie,
+                &format!("csrf={csrf}&{body}"),
+            ));
+            assert!(page.contains("role=\"alert\""), "{body}");
+        }
+        let page = text(&post(
+            &mut f.app,
+            "/remote/ipv6/dyndns",
+            &cookie,
+            &format!("csrf={csrf}&url=http%3A%2F%2Fx.de%2F%3Cipv6%3E"),
+        ));
+        assert!(page.contains("role=\"alert\""));
+        assert!(!f
+            .dir
+            .join("state/requests")
+            .read_dir()
+            .unwrap()
+            .any(|_| true));
+        post(
+            &mut f.app,
+            "/remote/ipv6/dyndns",
+            &cookie,
+            &format!("csrf={csrf}&url=https%3A%2F%2Fo.dedyn.io%3At%40update.dedyn.io%2F%3Fmyipv6%3D%3Cipv6%3E"),
+        );
+        assert_eq!(
+            pending_request(&f)["url"].as_str(),
+            Some("https://o.dedyn.io:t@update.dedyn.io/?myipv6=<ipv6>")
+        );
+        post(
+            &mut f.app,
+            "/remote/ipv6/dyndns-off",
+            &cookie,
+            &format!("csrf={csrf}"),
+        );
+        assert_eq!(pending_request(&f)["url"].as_str(), Some(""));
+    }
+
+    #[test]
+    fn controls_learn_keys_and_set_the_volume() {
+        let mut f = fixture();
+        let (cookie, csrf) = signed_in(&mut f);
+        fs::write(
+            f.dir.join("remote-control.conf"),
+            "VOLUME_START=30\nVOLUME_MAX=70\nDEVICE=1d57:ad03\nKEY_115=volume-up\n",
+        )
+        .unwrap();
+        let page = text(&get(&mut f.app, "/controls", Some(&cookie)));
+        assert!(
+            page.contains("Vol +") && page.contains(r#"value="70""#) && page.contains("1d57:ad03")
+        );
+        assert!(text(&get(&mut f.app, "/", Some(&cookie))).contains(r#"href="/controls""#));
+
+        let reply = post(
+            &mut f.app,
+            "/controls/learn",
+            &cookie,
+            &format!("csrf={csrf}&action=channel-up"),
+        );
+        let location = header(&reply, "Location").unwrap().to_string();
+        assert!(location.ends_with("?back=/controls"));
+        let request = pending_request(&f);
+        assert_eq!(
+            (request["kind"].as_str(), request["action"].as_str()),
+            (Some("remote-learn"), Some("channel-up"))
+        );
+        let id = request["id"].as_str().unwrap();
+        let results = f.dir.join("state/results");
+        fs::create_dir_all(&results).unwrap();
+        fs::write(
+            results.join(format!("{id}.json")),
+            serde_json::json!({"id": id, "ok": true, "key": "KEY_PAGEUP", "device_name": "G10S <b>"}).to_string(),
+        )
+        .unwrap();
+        let shown = text(&get(&mut f.app, &location, Some(&cookie)));
+        assert!(shown.contains("KEY_PAGEUP") && shown.contains("G10S &lt;b&gt;"));
+
+        // Unknown actions are not queued.
+        post(
+            &mut f.app,
+            "/controls/learn",
+            &cookie,
+            &format!("csrf={csrf}&action=reboot"),
+        );
+        assert!(!f
+            .dir
+            .join("state/requests")
+            .read_dir()
+            .unwrap()
+            .any(|_| true));
+
+        post(
+            &mut f.app,
+            "/controls/volume",
+            &cookie,
+            &format!("csrf={csrf}&start=20&max=60"),
+        );
+        let request = pending_request(&f);
+        assert_eq!(
+            (
+                request["kind"].as_str(),
+                request["start"].as_u64(),
+                request["max"].as_u64()
+            ),
+            (Some("volume"), Some(20), Some(60))
+        );
+        let refused = text(&post(
+            &mut f.app,
+            "/controls/volume",
+            &cookie,
+            &format!("csrf={csrf}&start=80&max=60"),
+        ));
+        assert!(refused.contains("role=\"alert\""));
+        assert!(!f
+            .dir
+            .join("state/requests")
+            .read_dir()
+            .unwrap()
+            .any(|_| true));
     }
 
     #[test]
@@ -1642,6 +2564,34 @@ mod tests {
     }
 
     #[test]
+    fn channel_start_measurement_runs_and_downloads() {
+        let mut f = fixture();
+        let (cookie, csrf) = signed_in(&mut f);
+        let page = text(&get(&mut f.app, "/system", Some(&cookie)));
+        assert!(page.contains("/system/measure") && !page.contains("/system/measure.txt"));
+        let missing = get(&mut f.app, "/system/measure.txt", Some(&cookie));
+        assert_eq!(header(&missing, "Location"), Some("/system"));
+        post(
+            &mut f.app,
+            "/system/measure",
+            &cookie,
+            &format!("csrf={csrf}"),
+        );
+        assert_eq!(pending_request(&f)["kind"], "measure");
+        fs::write(f.dir.join("measure.txt"), "Senderstart: TRT 1\n").unwrap();
+        let page = text(&get(&mut f.app, "/system", Some(&cookie)));
+        assert!(page.contains("href=\"/system/measure.txt\""));
+        let download = get(&mut f.app, "/system/measure.txt", Some(&cookie));
+        assert_eq!(download.status, 200);
+        assert!(header(&download, "Content-Disposition")
+            .unwrap()
+            .contains("dede-tv-messung.txt"));
+        assert_eq!(download.body, b"Senderstart: TRT 1\n");
+        let signed_out = get(&mut f.app, "/system/measure.txt", None);
+        assert_ne!(signed_out.status, 200);
+    }
+
+    #[test]
     fn system_page_requests_diagnostics_and_restarts() {
         let mut f = fixture();
         let (cookie, csrf) = signed_in(&mut f);
@@ -1841,5 +2791,231 @@ mod tests {
         );
         assert!(parse_form(b"a=%ZZ").is_empty());
         assert!(parse_form(&vec![b'a'; MAX_FORM_BYTES + 1]).is_empty());
+    }
+    #[test]
+    fn tv_remote_presses_keys_and_needs_a_session() {
+        let mut f = fixture();
+        assert_eq!(get(&mut f.app, "/tv", None).status, 303);
+        let (cookie, csrf) = signed_in(&mut f);
+        let page = text(&get(&mut f.app, "/tv", Some(&cookie)));
+        assert!(page.contains(r#"action="/tv/key""#) && page.contains(r#"src="/tv/frame.jpg""#));
+        assert!(page.contains(r#"<script src="/tv.js" defer></script>"#));
+        assert!(text(&get(&mut f.app, "/", Some(&cookie))).contains(r#"href="/tv""#));
+        let script = get(&mut f.app, "/tv.js", None).with_security_headers();
+        assert_eq!(
+            header(&script, "Content-Type"),
+            Some("text/javascript; charset=utf-8")
+        );
+        assert!(header(&script, "Content-Security-Policy")
+            .unwrap()
+            .contains("script-src 'self'; connect-src 'self'"));
+
+        // dede-remote not running: the page says so.
+        let reply = post(
+            &mut f.app,
+            "/tv/key",
+            &cookie,
+            &format!("csrf={csrf}&action=ok"),
+        );
+        assert_eq!(header(&reply, "Location"), Some("/tv?n=tv-offline"));
+        let reply = post(
+            &mut f.app,
+            "/tv/key",
+            &cookie,
+            &format!("csrf={csrf}&action=ok&js=1"),
+        );
+        assert_eq!(reply.status, 503);
+
+        let receiver = std::os::unix::net::UnixDatagram::bind(f.dir.join("press.sock")).unwrap();
+        let reply = post(
+            &mut f.app,
+            "/tv/key",
+            &cookie,
+            &format!("csrf={csrf}&action=channel-up&js=1"),
+        );
+        assert_eq!(reply.status, 204);
+        let reply = post(
+            &mut f.app,
+            "/tv/key",
+            &cookie,
+            &format!("csrf={csrf}&action=digit-0"),
+        );
+        assert_eq!(header(&reply, "Location"), Some("/tv"));
+        let mut buffer = [0; 64];
+        let n = receiver.recv(&mut buffer).unwrap();
+        assert_eq!(&buffer[..n], b"channel-up");
+        let n = receiver.recv(&mut buffer).unwrap();
+        assert_eq!(&buffer[..n], b"digit-0");
+        assert_eq!(
+            post(
+                &mut f.app,
+                "/tv/key",
+                &cookie,
+                &format!("csrf={csrf}&action=reboot")
+            )
+            .status,
+            400
+        );
+        assert_eq!(
+            post(&mut f.app, "/tv/key", &cookie, "csrf=wrong&action=ok&js=1").status,
+            403
+        );
+        assert_eq!(f.app.live_socket(), f.dir.join("live.sock"));
+    }
+
+    #[test]
+    fn channel_edit_and_film_order() {
+        let mut f = fixture();
+        fs::write(
+            f.dir.join("virtual-channels.conf"),
+            "[Dede Film]\nnumber = 5\nfolder = film\n\n[Kinder]\nnumber = 8\nfolder = kinder\n",
+        )
+        .unwrap();
+        fs::create_dir_all(f.dir.join("media/film")).unwrap();
+        for name in ["a.mp4", "b.mp4"] {
+            fs::write(f.dir.join("media/film").join(name), b"x").unwrap();
+        }
+        let (cookie, csrf) = signed_in(&mut f);
+        let list = text(&get(&mut f.app, "/channels", Some(&cookie)));
+        assert!(list.contains("2 Filme") && list.contains("0 Filme"));
+
+        let reply = post(
+            &mut f.app,
+            "/channels/5/films/move",
+            &cookie,
+            &format!("csrf={csrf}&film=b.mp4&to=up"),
+        );
+        assert_eq!(
+            header(&reply, "Location"),
+            Some("/channels/5?n=order-saved")
+        );
+        let page = text(&get(&mut f.app, "/channels/5?n=order-saved", Some(&cookie)));
+        assert!(page.find("b.mp4").unwrap() < page.find("a.mp4").unwrap());
+        assert!(page.contains("Reihenfolge gespeichert"));
+        assert_eq!(
+            fs::read_to_string(f.dir.join("media/film/.dede-order")).unwrap(),
+            "b.mp4\na.mp4\n"
+        );
+
+        let page = text(&post(
+            &mut f.app,
+            "/channels/5/edit",
+            &cookie,
+            &format!("csrf={csrf}&name=Kinder&number=5"),
+        ));
+        assert!(page.contains(r#"role="alert""#));
+        let page = text(&post(
+            &mut f.app,
+            "/channels/5/edit",
+            &cookie,
+            &format!("csrf={csrf}&name=Filme&number=8"),
+        ));
+        assert!(page.contains(r#"role="alert""#));
+        let reply = post(
+            &mut f.app,
+            "/channels/5/edit",
+            &cookie,
+            &format!("csrf={csrf}&name=Filme&number=6"),
+        );
+        assert!(header(&reply, "Location")
+            .unwrap()
+            .ends_with("?back=/channels/6"));
+        let request = pending_request(&f);
+        assert_eq!(request["channels"][0]["name"], "Filme");
+        assert_eq!(request["channels"][0]["number"], 6);
+        assert_eq!(request["channels"][0]["folder"], "film");
+    }
+
+    #[test]
+    fn backup_and_restore_with_preview() {
+        use std::io::Write;
+        let mut f = fixture();
+        fs::write(
+            f.dir.join("virtual-channels.conf"),
+            "[Dede Film]\nnumber = 5\nfolder = film\n",
+        )
+        .unwrap();
+        fs::create_dir_all(f.dir.join("media/film")).unwrap();
+        fs::write(f.dir.join("media/film/a.mp4"), b"film").unwrap();
+        fs::write(
+            f.dir.join("iptv.conf"),
+            "M3U_URL=https://iptv.example/l.m3u?token=s\n",
+        )
+        .unwrap();
+        fs::write(
+            f.dir.join("remote-control.conf"),
+            "DEVICE=1d57:ad03\nKEY_115=volume-up\nVOLUME_START=30\nVOLUME_MAX=70\n",
+        )
+        .unwrap();
+        let (cookie, csrf) = signed_in(&mut f);
+        fs::write(f.dir.join("ui.conf"), "LANGUAGE=tr\n").unwrap();
+        assert!(
+            text(&get(&mut f.app, "/system", Some(&cookie))).contains(r#"action="/system/backup""#)
+        );
+
+        let (manifest, films) = f.app.backup_plan(true).unwrap();
+        assert_eq!(films.len(), 1);
+        let settings: serde_json::Value = serde_json::from_slice(&manifest).unwrap();
+        assert_eq!(settings["language"], "tr");
+        assert_eq!(settings["remote"]["keys"]["volume-up"], 115);
+        assert_eq!(settings["ipv6"], serde_json::Value::Null);
+        let mut tar = Vec::new();
+        backup::write(&mut tar, &manifest, &films).unwrap();
+        assert!(f.app.backup_plan(false).unwrap().1.is_empty());
+
+        // Restore into an emptied TV: nothing changes before the confirmation.
+        fs::remove_file(f.dir.join("media/film/a.mp4")).unwrap();
+        let (token, stage) = f.app.new_stage().unwrap();
+        let mut restore = backup::Restore::new(stage.clone());
+        restore.write_all(&tar).unwrap();
+        assert!(restore.finish().is_some());
+        let page = text(&get(
+            &mut f.app,
+            &format!("/system/restore/{token}"),
+            Some(&cookie),
+        ));
+        assert!(
+            page.contains("Türkçe")
+                && page.contains("05 Dede Film")
+                && page.contains("iptv.example")
+        );
+        assert!(!page.contains("token=s"));
+        assert!(!f.dir.join("media/film/a.mp4").exists());
+        let reply = post(
+            &mut f.app,
+            &format!("/system/restore/{token}"),
+            &cookie,
+            &format!("csrf={csrf}"),
+        );
+        assert!(header(&reply, "Location").unwrap().starts_with("/apply/"));
+        assert_eq!(fs::read(f.dir.join("media/film/a.mp4")).unwrap(), b"film");
+        assert!(!stage.exists());
+        let request = pending_request(&f);
+        assert_eq!(request["kind"], "restore");
+        assert_eq!(
+            request["channels"][0],
+            serde_json::json!({"name": "Dede Film", "number": 5, "folder": "film"})
+        );
+        assert_eq!(
+            request["iptv"]["m3u_url"],
+            "https://iptv.example/l.m3u?token=s"
+        );
+
+        // Cancel removes the stage; unknown tokens lead back.
+        let (token, stage) = f.app.new_stage().unwrap();
+        let reply = post(
+            &mut f.app,
+            &format!("/system/restore/{token}/cancel"),
+            &cookie,
+            &format!("csrf={csrf}"),
+        );
+        assert_eq!(header(&reply, "Location"), Some("/system"));
+        assert!(!stage.exists());
+        let reply = get(
+            &mut f.app,
+            &format!("/system/restore/{}", "0".repeat(64)),
+            Some(&cookie),
+        );
+        assert_eq!(header(&reply, "Location"), Some("/system"));
     }
 }

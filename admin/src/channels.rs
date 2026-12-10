@@ -205,6 +205,24 @@ pub fn check_new(channels: &[Channel], name: &str, number: Option<u32>) -> Resul
     Ok(number)
 }
 
+/// New name and number for channel `current`; its folder stays.
+pub fn check_edit(
+    channels: &[Channel],
+    current: u32,
+    name: &str,
+    number: Option<u32>,
+) -> Result<u32, Problem> {
+    let others = || channels.iter().filter(|c| c.number != current);
+    if !valid_name(name) || others().any(|c| c.name == name) {
+        return Err(Problem::Name);
+    }
+    let number = number.ok_or(Problem::Number)?;
+    if others().any(|c| c.number == number) {
+        return Err(Problem::NumberTaken);
+    }
+    Ok(number)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -304,5 +322,18 @@ mod tests {
         assert_eq!(check_new(&channels, "Neu", None), Err(Problem::Number));
         assert_eq!(suggest_number(&channels), 6);
         assert_eq!(suggest_number(&[]), 5);
+    }
+
+    #[test]
+    fn edit_keeps_own_name_and_number_free() {
+        let list = [ch("Film", 5, "film"), ch("Kinder", 8, "kinder")];
+        assert_eq!(check_edit(&list, 5, "Film", Some(5)), Ok(5));
+        assert_eq!(check_edit(&list, 5, "Filme", Some(6)), Ok(6));
+        assert_eq!(check_edit(&list, 5, "Kinder", Some(5)), Err(Problem::Name));
+        assert_eq!(
+            check_edit(&list, 5, "Film", Some(8)),
+            Err(Problem::NumberTaken)
+        );
+        assert_eq!(check_edit(&list, 5, "Film", None), Err(Problem::Number));
     }
 }
