@@ -59,6 +59,8 @@ pub struct Config {
     /// ALSA's view of the sound outputs (/proc/asound).
     pub asound: PathBuf,
     pub audio_config: PathBuf,
+    /// Channel start measurement, written by dede-measure.
+    pub measure_report: PathBuf,
 }
 
 pub struct Request {
@@ -328,7 +330,14 @@ impl App {
             .map(|left| (left, ssh_host(request.host.as_deref())));
         Response::html(
             200,
-            html::system(lang, csrf, self.film_bytes(), devmode, notice),
+            html::system(
+                lang,
+                csrf,
+                self.film_bytes(),
+                measure_report(&self.config.measure_report).is_some(),
+                devmode,
+                notice,
+            ),
         )
     }
 
@@ -510,6 +519,21 @@ impl App {
                 Response::html(200, html::iptv(lang, csrf, host.as_deref(), None))
             }
             ["system"] => self.system_page(request, lang, csrf, notice),
+            ["system", "measure.txt"] => match measure_report(&self.config.measure_report) {
+                Some(report) => Response {
+                    status: 200,
+                    headers: vec![
+                        ("Content-Type", "text/plain; charset=utf-8".into()),
+                        (
+                            "Content-Disposition",
+                            r#"attachment; filename="dede-tv-messung.txt""#.into(),
+                        ),
+                        ("Cache-Control", "no-store".into()),
+                    ],
+                    body: report,
+                },
+                None => Response::redirect("/system"),
+            },
             ["system", "restore", token] => {
                 let Some(stage) = backup::stage_dir(&self.config.media_root, token) else {
                     return Response::redirect("/system");
@@ -950,6 +974,7 @@ impl App {
         if let ["system", action] = parts.as_slice() {
             let kind = match *action {
                 "diagnostics" => "diagnostics",
+                "measure" => "measure",
                 "restart-tv" => "restart-tv",
                 "reboot" => "reboot",
                 _ => return Response::html(404, html::rejected(lang)),
@@ -1475,6 +1500,12 @@ fn percent_decode(input: &[u8]) -> Option<String> {
     String::from_utf8(out).ok()
 }
 
+/// The last channel start measurement (plain text, bounded).
+fn measure_report(path: &std::path::Path) -> Option<Vec<u8>> {
+    let report = fs::read(path).ok()?;
+    (!report.is_empty() && report.len() <= 256 * 1024).then_some(report)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1518,6 +1549,7 @@ mod tests {
             devmode_until: dir.join("devmode-until"),
             asound: dir.join("asound"),
             audio_config: dir.join("audio.conf"),
+            measure_report: dir.join("measure.txt"),
         });
         Fixture { app, dir }
     }
@@ -2529,6 +2561,34 @@ mod tests {
             &format!("csrf={csrf}"),
         );
         assert_eq!(unknown.status, 404);
+    }
+
+    #[test]
+    fn channel_start_measurement_runs_and_downloads() {
+        let mut f = fixture();
+        let (cookie, csrf) = signed_in(&mut f);
+        let page = text(&get(&mut f.app, "/system", Some(&cookie)));
+        assert!(page.contains("/system/measure") && !page.contains("/system/measure.txt"));
+        let missing = get(&mut f.app, "/system/measure.txt", Some(&cookie));
+        assert_eq!(header(&missing, "Location"), Some("/system"));
+        post(
+            &mut f.app,
+            "/system/measure",
+            &cookie,
+            &format!("csrf={csrf}"),
+        );
+        assert_eq!(pending_request(&f)["kind"], "measure");
+        fs::write(f.dir.join("measure.txt"), "Senderstart: TRT 1\n").unwrap();
+        let page = text(&get(&mut f.app, "/system", Some(&cookie)));
+        assert!(page.contains("href=\"/system/measure.txt\""));
+        let download = get(&mut f.app, "/system/measure.txt", Some(&cookie));
+        assert_eq!(download.status, 200);
+        assert!(header(&download, "Content-Disposition")
+            .unwrap()
+            .contains("dede-tv-messung.txt"));
+        assert_eq!(download.body, b"Senderstart: TRT 1\n");
+        let signed_out = get(&mut f.app, "/system/measure.txt", None);
+        assert_ne!(signed_out.status, 200);
     }
 
     #[test]

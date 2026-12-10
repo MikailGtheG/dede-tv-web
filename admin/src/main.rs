@@ -329,6 +329,10 @@ fn main() {
         devmode_until: PathBuf::from(setting("DEDE_DEVMODE_UNTIL", "/run/dede-devmode/until")),
         asound: PathBuf::from(setting("DEDE_ASOUND", "/proc/asound")),
         audio_config: PathBuf::from(setting("DEDE_AUDIO_CONFIG", "/etc/dede-tv/audio.conf")),
+        measure_report: PathBuf::from(setting(
+            "DEDE_MEASURE_REPORT",
+            "/run/dede-measure/report.txt",
+        )),
     })));
     let server = match tiny_http::Server::http(&listen) {
         Ok(server) => Arc::new(server),

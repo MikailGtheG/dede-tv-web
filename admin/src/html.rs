@@ -831,9 +831,18 @@ pub fn system(
     lang: Lang,
     csrf: &str,
     film_bytes: u64,
+    measured: bool,
     devmode: Option<(u64, String)>,
     message: Option<Notice>,
 ) -> String {
+    let download = if measured {
+        format!(
+            r#"<p><a class="row" href="/system/measure.txt">{}</a></p>"#,
+            escape(t(lang, Text::MeasureDownload))
+        )
+    } else {
+        String::new()
+    };
     let body = format!(
         r#"<p><a href="/">← {back}</a></p>
 <h1>{title}</h1>
@@ -841,6 +850,9 @@ pub fn system(
 <h2>{diag_title}</h2>
 <p>{diag_hint}</p>
 {diag}
+<h2>{measure_title}</h2>
+<p>{measure_hint}</p>
+{measure}{download}
 <h2>{restart}</h2>
 <p>{restart_hint}</p>
 {restart_button}
@@ -869,6 +881,15 @@ pub fn system(
         diag_title = escape(t(lang, Text::DiagTitle)),
         diag_hint = escape(t(lang, Text::DiagHint)),
         diag = post_button("/system/diagnostics", csrf, &[], t(lang, Text::DiagRun), ""),
+        measure_title = escape(t(lang, Text::MeasureTitle)),
+        measure_hint = escape(t(lang, Text::MeasureHint)),
+        measure = post_button(
+            "/system/measure",
+            csrf,
+            &[],
+            t(lang, Text::MeasureRun),
+            "link wide"
+        ),
         restart = escape(t(lang, Text::RestartTv)),
         restart_hint = escape(t(lang, Text::RestartTvHint)),
         restart_button = post_button(
