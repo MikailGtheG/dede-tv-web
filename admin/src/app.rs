@@ -14,6 +14,7 @@ use crate::install;
 use crate::ipv6;
 use crate::lineup;
 use crate::media;
+use crate::optimize;
 use crate::remote;
 use crate::stats;
 use crate::tv;
@@ -67,6 +68,8 @@ pub struct Config {
     pub lineup_dir: PathBuf,
     /// The guard's viewing log (stats).
     pub stats_dir: PathBuf,
+    /// Progress of the film optimiser.
+    pub media_status: PathBuf,
 }
 
 pub struct Request {
@@ -515,7 +518,17 @@ impl App {
                                 .map_or(0, |f| f.len())
                         })
                         .collect();
-                    Response::html(200, html::channels(lang, csrf, &list, &films, notice))
+                    Response::html(
+                        200,
+                        html::channels(
+                            lang,
+                            csrf,
+                            &list,
+                            &films,
+                            optimize::read(&self.config.media_status).as_ref(),
+                            notice,
+                        ),
+                    )
                 }
                 Err(()) => Response::html(
                     500,
@@ -524,6 +537,7 @@ impl App {
                         csrf,
                         &[],
                         &[],
+                        None,
                         Some(Notice::Error(Text::ConfigUnreadable)),
                     ),
                 ),
@@ -1175,6 +1189,7 @@ impl App {
                     csrf,
                     &[],
                     &[],
+                    None,
                     Some(Notice::Error(Text::ConfigUnreadable)),
                 ),
             );
@@ -1656,6 +1671,7 @@ mod tests {
             measure_report: dir.join("measure.txt"),
             lineup_dir: dir.join("lineup"),
             stats_dir: dir.join("stats"),
+            media_status: dir.join("media-status.json"),
         });
         Fixture { app, dir }
     }
@@ -2503,6 +2519,23 @@ mod tests {
             text(&get(&mut f.app, "/language", Some(&cookie))).contains(r#"value="tr" checked"#)
         );
         assert!(text(&get(&mut f.app, "/", Some(&cookie))).contains("Yönetim"));
+    }
+
+    #[test]
+    fn channels_page_shows_how_far_the_films_are() {
+        let mut f = fixture();
+        let (cookie, _) = signed_in(&mut f);
+        assert!(!text(&get(&mut f.app, "/channels", Some(&cookie))).contains("Filme aufbereiten"));
+        fs::write(
+            f.dir.join("media-status.json"),
+            r#"{"target": "h264", "encoder": "vaapi", "films": 4, "ready": 1, "failed": [],
+                "current": {"name": "film/<Ders>.mkv", "progress": 0.5}, "paused": true}"#,
+        )
+        .unwrap();
+        let page = text(&get(&mut f.app, "/channels", Some(&cookie)));
+        assert!(page.contains("H.264 über die Grafikkarte"));
+        assert!(page.contains("1 / 4 Filmen fertig"));
+        assert!(page.contains("&lt;Ders&gt;.mkv – 50 % (pausiert"));
     }
 
     #[test]
