@@ -176,6 +176,41 @@ pub enum Text {
     StatsAll,
     StatsUnit,
     StatsDownload,
+    CamTitle,
+    CamIntro,
+    CamDeleteHint,
+    CamEnabled,
+    CamNextcloud,
+    CamUrl,
+    CamUser,
+    CamAppPassword,
+    CamFolder,
+    CamKeep,
+    CamName,
+    CamHost,
+    CamPassword,
+    CamRowHint,
+    CamInvalid,
+    CamStatus,
+    CamNoStatus,
+    CamCard,
+    CamBuffer,
+    CamWaiting,
+    CamErrSd,
+    CamErrCamera,
+    CamErrFetch,
+    CamErrUpload,
+    CamFull,
+    CamRecordings,
+    CamNoRecordings,
+    CamAsked,
+    CamFetch,
+    CamFetchHint,
+    CamDate,
+    CamFrom,
+    CamMinutes,
+    CamFetchQueued,
+    CamFetchInvalid,
     LineupIntro,
     LineupEmpty,
     LineupInternet,
@@ -1632,6 +1667,146 @@ pub fn t(lang: Lang, text: Text) -> &'static str {
         (Lang::De, AudioTestPlayed) => "Der Testton ist gleich zu hören.",
         (Lang::Tr, AudioTestPlayed) => "Test sesi birazdan duyulacak.",
         (Lang::En, AudioTestPlayed) => "The test tone will be heard in a moment.",
+
+        (Lang::De, CamTitle) => "Kameras",
+        (Lang::Tr, CamTitle) => "Kameralar",
+        (Lang::En, CamTitle) => "Cameras",
+
+        (Lang::De, CamIntro) => "Sichert die Aufnahmen der Tapo-Kameras (C210, C220) von der Speicherkarte in eure Nextcloud, bevor die Kamera sie überschreibt. Sobald weniger als 15 % der Karte frei sind, holt der Fernseher die ältesten Aufnahmen ab. Er puffert pro Kamera höchstens 15 % der Kartengröße und lädt hoch, sobald der Puffer voll ist, die Karte wieder 30 % frei hat oder eine Aufnahme einen Tag alt ist.",
+        (Lang::Tr, CamIntro) => "Tapo kameraların (C210, C220) hafıza kartındaki kayıtları, kamera üzerine yazmadan önce Nextcloud'unuza yedekler. Kartın %15'inden azı boş kaldığında televizyon en eski kayıtları alır. Her kamera için en fazla kart boyutunun %15'ini tutar ve tampon dolduğunda, kartta yeniden %30 boş yer olduğunda ya da bir kayıt bir günlük olduğunda yükler.",
+        (Lang::En, CamIntro) => "Backs up the Tapo cameras' (C210, C220) SD-card recordings to your Nextcloud before the camera overwrites them. Once less than 15 % of the card is free, the TV fetches the oldest recordings. It buffers at most 15 % of the card's size per camera and uploads when the buffer is full, the card has 30 % free again or a recording is a day old.",
+
+        (Lang::De, CamDeleteHint) => "Auf der Kamera gelöscht wird nichts; sie überschreibt die ältesten Aufnahmen wie gewohnt selbst.",
+        (Lang::Tr, CamDeleteHint) => "Kamerada hiçbir şey silinmez; kamera en eski kayıtların üzerine her zamanki gibi kendisi yazar.",
+        (Lang::En, CamDeleteHint) => "Nothing is deleted on the camera; it overwrites its oldest recordings itself as usual.",
+
+        (Lang::De, CamEnabled) => "Kameramodul einschalten",
+        (Lang::Tr, CamEnabled) => "Kamera modülünü aç",
+        (Lang::En, CamEnabled) => "Switch the camera module on",
+
+        (Lang::De, CamNextcloud) => "Nextcloud",
+        (Lang::Tr, CamNextcloud) => "Nextcloud",
+        (Lang::En, CamNextcloud) => "Nextcloud",
+
+        (Lang::De, CamUrl) => "Adresse (https://…)",
+        (Lang::Tr, CamUrl) => "Adres (https://…)",
+        (Lang::En, CamUrl) => "Address (https://…)",
+
+        (Lang::De, CamUser) => "Benutzername",
+        (Lang::Tr, CamUser) => "Kullanıcı adı",
+        (Lang::En, CamUser) => "User name",
+
+        (Lang::De, CamAppPassword) => "App-Passwort (Nextcloud → Einstellungen → Sicherheit)",
+        (Lang::Tr, CamAppPassword) => "Uygulama şifresi (Nextcloud → Ayarlar → Güvenlik)",
+        (Lang::En, CamAppPassword) => "App password (Nextcloud → Settings → Security)",
+
+        (Lang::De, CamFolder) => "Ordner",
+        (Lang::Tr, CamFolder) => "Klasör",
+        (Lang::En, CamFolder) => "Folder",
+
+        (Lang::De, CamKeep) => "Leer lassen, um das gespeicherte Passwort zu behalten.",
+        (Lang::Tr, CamKeep) => "Kayıtlı şifreyi korumak için boş bırakın.",
+        (Lang::En, CamKeep) => "Leave empty to keep the stored password.",
+
+        (Lang::De, CamName) => "Name",
+        (Lang::Tr, CamName) => "Ad",
+        (Lang::En, CamName) => "Name",
+
+        (Lang::De, CamHost) => "IP-Adresse der Kamera",
+        (Lang::Tr, CamHost) => "Kameranın IP adresi",
+        (Lang::En, CamHost) => "Camera's IP address",
+
+        (Lang::De, CamPassword) => "Passwort des TP-Link-Kontos",
+        (Lang::Tr, CamPassword) => "TP-Link hesabının şifresi",
+        (Lang::En, CamPassword) => "TP-Link account password",
+
+        (Lang::De, CamRowHint) => "Zum Entfernen den Namen leeren.",
+        (Lang::Tr, CamRowHint) => "Kaldırmak için adı silin.",
+        (Lang::En, CamRowHint) => "Clear the name to remove a camera.",
+
+        (Lang::De, CamInvalid) => "Bitte Namen, Adressen und die Nextcloud-Adresse (https://…) prüfen.",
+        (Lang::Tr, CamInvalid) => "Lütfen adları, adresleri ve Nextcloud adresini (https://…) kontrol edin.",
+        (Lang::En, CamInvalid) => "Please check the names, addresses and the Nextcloud address (https://…).",
+
+        (Lang::De, CamStatus) => "Zustand",
+        (Lang::Tr, CamStatus) => "Durum",
+        (Lang::En, CamStatus) => "Status",
+
+        (Lang::De, CamNoStatus) => "Noch kein Bericht. Der Dienst prüft die Kameras alle fünf Minuten.",
+        (Lang::Tr, CamNoStatus) => "Henüz rapor yok. Servis kameraları beş dakikada bir kontrol eder.",
+        (Lang::En, CamNoStatus) => "No report yet. The service checks the cameras every five minutes.",
+
+        (Lang::De, CamCard) => "Karte frei:",
+        (Lang::Tr, CamCard) => "Kartta boş:",
+        (Lang::En, CamCard) => "Card free:",
+
+        (Lang::De, CamBuffer) => "Puffer:",
+        (Lang::Tr, CamBuffer) => "Tampon:",
+        (Lang::En, CamBuffer) => "Buffer:",
+
+        (Lang::De, CamWaiting) => "warten auf Hochladen:",
+        (Lang::Tr, CamWaiting) => "yüklenmeyi bekleyen:",
+        (Lang::En, CamWaiting) => "waiting for upload:",
+
+        (Lang::De, CamErrSd) => "Speicherkarte nicht lesbar",
+        (Lang::Tr, CamErrSd) => "Hafıza kartı okunamıyor",
+        (Lang::En, CamErrSd) => "SD card not readable",
+
+        (Lang::De, CamErrCamera) => "Kamera nicht erreichbar oder Passwort falsch",
+        (Lang::Tr, CamErrCamera) => "Kameraya ulaşılamıyor ya da şifre yanlış",
+        (Lang::En, CamErrCamera) => "Camera not reachable or wrong password",
+
+        (Lang::De, CamErrFetch) => "Aufnahme ließ sich nicht abholen",
+        (Lang::Tr, CamErrFetch) => "Kayıt alınamadı",
+        (Lang::En, CamErrFetch) => "A recording could not be fetched",
+
+        (Lang::De, CamErrUpload) => "Hochladen zur Nextcloud gescheitert",
+        (Lang::Tr, CamErrUpload) => "Nextcloud'a yükleme başarısız",
+        (Lang::En, CamErrUpload) => "Upload to Nextcloud failed",
+
+        (Lang::De, CamFull) => "Puffer voll",
+        (Lang::Tr, CamFull) => "Tampon dolu",
+        (Lang::En, CamFull) => "Buffer full",
+
+        (Lang::De, CamRecordings) => "Aufnahmen auf diesem Gerät",
+        (Lang::Tr, CamRecordings) => "Bu cihazdaki kayıtlar",
+        (Lang::En, CamRecordings) => "Recordings on this device",
+
+        (Lang::De, CamNoRecordings) => "Keine Aufnahmen gepuffert.",
+        (Lang::Tr, CamNoRecordings) => "Tamponda kayıt yok.",
+        (Lang::En, CamNoRecordings) => "No recordings buffered.",
+
+        (Lang::De, CamAsked) => "abgerufen",
+        (Lang::Tr, CamAsked) => "istenen",
+        (Lang::En, CamAsked) => "fetched",
+
+        (Lang::De, CamFetch) => "Aufnahme direkt von der Kamera holen",
+        (Lang::Tr, CamFetch) => "Kaydı doğrudan kameradan al",
+        (Lang::En, CamFetch) => "Fetch a recording from the camera",
+
+        (Lang::De, CamFetchHint) => "Der Fernseher holt den Abschnitt in den nächsten Sekunden ab; er liegt dann einen Tag lang hier zum Herunterladen bereit.",
+        (Lang::Tr, CamFetchHint) => "Televizyon bu bölümü birkaç saniye içinde alır; bir gün boyunca burada indirilmeye hazır olur.",
+        (Lang::En, CamFetchHint) => "The TV fetches the section within seconds; it stays here for download for a day.",
+
+        (Lang::De, CamDate) => "Tag",
+        (Lang::Tr, CamDate) => "Gün",
+        (Lang::En, CamDate) => "Day",
+
+        (Lang::De, CamFrom) => "Ab (Uhrzeit)",
+        (Lang::Tr, CamFrom) => "Başlangıç (saat)",
+        (Lang::En, CamFrom) => "From (time)",
+
+        (Lang::De, CamMinutes) => "Minuten",
+        (Lang::Tr, CamMinutes) => "Dakika",
+        (Lang::En, CamMinutes) => "Minutes",
+
+        (Lang::De, CamFetchQueued) => "Wird von der Kamera geholt; die Seite gleich neu laden.",
+        (Lang::Tr, CamFetchQueued) => "Kameradan alınıyor; sayfayı birazdan yenileyin.",
+        (Lang::En, CamFetchQueued) => "Being fetched from the camera; reload the page shortly.",
+
+        (Lang::De, CamFetchInvalid) => "Bitte Kamera, Tag, Uhrzeit und 1–180 Minuten angeben.",
+        (Lang::Tr, CamFetchInvalid) => "Lütfen kamera, gün, saat ve 1–180 dakika girin.",
+        (Lang::En, CamFetchInvalid) => "Please give camera, day, time and 1–180 minutes.",
     }
 }
 

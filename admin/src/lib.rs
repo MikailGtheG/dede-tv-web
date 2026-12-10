@@ -4,6 +4,7 @@ pub mod apply;
 pub mod audio;
 pub mod auth;
 pub mod backup;
+pub mod cameras;
 pub mod channels;
 pub mod controls;
 pub mod html;
