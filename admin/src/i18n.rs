@@ -318,6 +318,18 @@ pub enum Text {
     RestoreRouter,
     RestoreNone,
     RestoreNeedsInstall,
+    DevTitle,
+    DevHint,
+    DevPassword,
+    DevOn,
+    DevOff,
+    DevActive,
+    DevSsh,
+    DevKeyTitle,
+    DevKeyHint,
+    DevKeyDownload,
+    DevKeyGone,
+    DevOnDone,
 }
 
 pub fn t(lang: Lang, text: Text) -> &'static str {
@@ -1383,6 +1395,54 @@ pub fn t(lang: Lang, text: Text) -> &'static str {
         (Lang::De, RestoreNeedsInstall) => "Mit Filmen geht das erst nach der Installation auf eine Festplatte. Bitte eine Sicherung ohne Filme verwenden.",
         (Lang::Tr, RestoreNeedsInstall) => "Filmlerle birlikte ancak diske kurulumdan sonra olur. Lütfen filmsiz bir yedek kullanın.",
         (Lang::En, RestoreNeedsInstall) => "With films this only works after installing to a disk. Please use a backup without films.",
+
+        (Lang::De, DevTitle) => "Entwicklermodus",
+        (Lang::Tr, DevTitle) => "Geliştirici modu",
+        (Lang::En, DevTitle) => "Developer mode",
+
+        (Lang::De, DevHint) => "Nur für Hilfe am Gerät: schaltet einen SSH-Zugang mit einem einmaligen Schlüssel ein, nur aus dem Heimnetz, über WireGuard und Tailscale. Er schaltet sich nach 8 Stunden von selbst aus.",
+        (Lang::Tr, DevHint) => "Yalnızca cihazda yardım için: tek seferlik bir anahtarla SSH erişimini açar, yalnızca ev ağından, WireGuard ve Tailscale üzerinden. 8 saat sonra kendiliğinden kapanır.",
+        (Lang::En, DevHint) => "Only for help on the device: switches on SSH access with a one-time key, only from the home network, over WireGuard and Tailscale. It switches itself off after 8 hours.",
+
+        (Lang::De, DevPassword) => "Passwort zur Bestätigung",
+        (Lang::Tr, DevPassword) => "Onay için şifre",
+        (Lang::En, DevPassword) => "Password to confirm",
+
+        (Lang::De, DevOn) => "Entwicklermodus einschalten",
+        (Lang::Tr, DevOn) => "Geliştirici modunu aç",
+        (Lang::En, DevOn) => "Switch developer mode on",
+
+        (Lang::De, DevOff) => "Entwicklermodus ausschalten",
+        (Lang::Tr, DevOff) => "Geliştirici modunu kapat",
+        (Lang::En, DevOff) => "Switch developer mode off",
+
+        (Lang::De, DevActive) => "Entwicklermodus aktiv – schaltet sich aus in",
+        (Lang::Tr, DevActive) => "Geliştirici modu açık – kapanmasına kalan",
+        (Lang::En, DevActive) => "Developer mode on – switches off in",
+
+        (Lang::De, DevSsh) => "Anmelden mit:",
+        (Lang::Tr, DevSsh) => "Giriş:",
+        (Lang::En, DevSsh) => "Sign in with:",
+
+        (Lang::De, DevKeyTitle) => "Schlüssel für SSH",
+        (Lang::Tr, DevKeyTitle) => "SSH anahtarı",
+        (Lang::En, DevKeyTitle) => "Key for SSH",
+
+        (Lang::De, DevKeyHint) => "Der Schlüssel kann nur einmal heruntergeladen werden, danach ist er vom Gerät gelöscht. Gut aufbewahren; beim nächsten Einschalten gibt es einen neuen.",
+        (Lang::Tr, DevKeyHint) => "Anahtar yalnızca bir kez indirilebilir, sonra cihazdan silinir. İyi saklayın; bir sonraki açılışta yeni bir anahtar verilir.",
+        (Lang::En, DevKeyHint) => "The key can be downloaded only once, then it is deleted from the device. Keep it safe; switching on again makes a new one.",
+
+        (Lang::De, DevKeyDownload) => "Schlüssel herunterladen",
+        (Lang::Tr, DevKeyDownload) => "Anahtarı indir",
+        (Lang::En, DevKeyDownload) => "Download the key",
+
+        (Lang::De, DevKeyGone) => "Der Schlüssel wurde schon heruntergeladen oder der Entwicklermodus ist aus.",
+        (Lang::Tr, DevKeyGone) => "Anahtar zaten indirildi veya geliştirici modu kapalı.",
+        (Lang::En, DevKeyGone) => "The key was already downloaded or developer mode is off.",
+
+        (Lang::De, DevOnDone) => "Der Entwicklermodus ist eingeschaltet.",
+        (Lang::Tr, DevOnDone) => "Geliştirici modu açıldı.",
+        (Lang::En, DevOnDone) => "Developer mode is on.",
     }
 }
 

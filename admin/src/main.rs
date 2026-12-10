@@ -326,6 +326,7 @@ fn main() {
         )),
         press_socket: PathBuf::from(setting("DEDE_REMOTE_PRESS", "/run/dede-remote/press.sock")),
         live_socket: PathBuf::from(setting("DEDE_LIVE_SOCKET", "/run/dede-live/live.sock")),
+        devmode_until: PathBuf::from(setting("DEDE_DEVMODE_UNTIL", "/run/dede-devmode/until")),
     })));
     let server = match tiny_http::Server::http(&listen) {
         Ok(server) => Arc::new(server),
