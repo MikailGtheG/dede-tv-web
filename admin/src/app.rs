@@ -12,8 +12,11 @@ use crate::html::{self, Notice};
 use crate::i18n::{Lang, Text};
 use crate::install;
 use crate::ipv6;
+use crate::lineup;
 use crate::media;
+use crate::optimize;
 use crate::remote;
+use crate::stats;
 use crate::tv;
 use crate::update;
 use std::fs;
@@ -61,6 +64,12 @@ pub struct Config {
     pub audio_config: PathBuf,
     /// Channel start measurement, written by dede-measure.
     pub measure_report: PathBuf,
+    /// The TV's channel list and dead channels (dede_lineup).
+    pub lineup_dir: PathBuf,
+    /// The guard's viewing log (stats).
+    pub stats_dir: PathBuf,
+    /// Progress of the film optimiser.
+    pub media_status: PathBuf,
 }
 
 pub struct Request {
@@ -468,6 +477,37 @@ impl App {
         let notice = notice_from_query(&request.query);
         let parts: Vec<&str> = request.path.trim_matches('/').split('/').collect();
         match parts.as_slice() {
+            ["stats"] => {
+                let now = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_or(0, |d| d.as_secs());
+                let rows = stats::summary(&stats::read(&self.config.stats_dir), now);
+                Response::html(200, html::stats(lang, csrf, &rows))
+            }
+            ["stats", "viewing.csv"] => Response {
+                status: 200,
+                headers: vec![
+                    ("Content-Type", "text/csv; charset=utf-8".into()),
+                    (
+                        "Content-Disposition",
+                        r#"attachment; filename="dede-tv-sehstatistik.csv""#.into(),
+                    ),
+                    ("Cache-Control", "no-store".into()),
+                ],
+                body: stats::export(&self.config.stats_dir),
+            },
+            ["lineup"] => {
+                let list = lineup::read(&self.config.lineup_dir);
+                let order: Vec<usize> = (0..list.len()).collect();
+                let blocked = (0..list.len())
+                    .filter(|&i| list[i].number.is_none())
+                    .collect();
+                let dead = lineup::dead(&self.config.lineup_dir);
+                Response::html(
+                    200,
+                    html::lineup(lang, csrf, &list, &order, &blocked, &dead, false, notice),
+                )
+            }
             ["channels"] => match self.channel_list() {
                 Ok(list) => {
                     let films: Vec<usize> = list
@@ -478,7 +518,17 @@ impl App {
                                 .map_or(0, |f| f.len())
                         })
                         .collect();
-                    Response::html(200, html::channels(lang, csrf, &list, &films, notice))
+                    Response::html(
+                        200,
+                        html::channels(
+                            lang,
+                            csrf,
+                            &list,
+                            &films,
+                            optimize::read(&self.config.media_status).as_ref(),
+                            notice,
+                        ),
+                    )
                 }
                 Err(()) => Response::html(
                     500,
@@ -487,6 +537,7 @@ impl App {
                         csrf,
                         &[],
                         &[],
+                        None,
                         Some(Notice::Error(Text::ConfigUnreadable)),
                     ),
                 ),
@@ -737,6 +788,70 @@ impl App {
                 Response::redirect(&format!("{back}?n=save-failed"))
             }
         }
+    }
+
+    fn lineup_post(
+        &self,
+        request: &Request,
+        lang: Lang,
+        csrf: &str,
+        form: &[(String, String)],
+    ) -> Response {
+        let list = lineup::read(&self.config.lineup_dir);
+        let dead = lineup::dead(&self.config.lineup_dir);
+        let draft = lineup::parse_order(field(form, "order"), list.len())
+            .zip(lineup::parse_set(field(form, "blocked"), list.len()));
+        let Some((mut order, mut blocked)) = draft.filter(|_| !list.is_empty()) else {
+            let order: Vec<usize> = (0..list.len()).collect();
+            let blocked = (0..list.len())
+                .filter(|&i| list[i].number.is_none())
+                .collect();
+            return Response::html(
+                200,
+                html::lineup(
+                    lang,
+                    csrf,
+                    &list,
+                    &order,
+                    &blocked,
+                    &dead,
+                    false,
+                    Some(Notice::Error(Text::LineupChanged)),
+                ),
+            );
+        };
+        let release = field(form, "release");
+        if !release.is_empty() {
+            let Some(entry) = release.parse::<usize>().ok().and_then(|i| list.get(i)) else {
+                return Response::html(400, html::rejected(lang));
+            };
+            return self.queued(
+                apply::submit_dead_release(&self.config.state_dir, &entry.key),
+                "/lineup",
+                request,
+                "dead channel release",
+            );
+        }
+        let act = field(form, "act");
+        if act == "save" {
+            let keys: Vec<&str> = order.iter().map(|&i| list[i].key.as_str()).collect();
+            let mut off: Vec<usize> = blocked.iter().copied().collect();
+            off.sort_unstable();
+            let off: Vec<&str> = off.iter().map(|&i| list[i].key.as_str()).collect();
+            return self.queued(
+                apply::submit_lineup(&self.config.state_dir, &keys, &off),
+                "/lineup",
+                request,
+                "channel line-up",
+            );
+        }
+        if lineup::edit(&mut order, &mut blocked, act).is_none() {
+            return Response::html(400, html::rejected(lang));
+        }
+        Response::html(
+            200,
+            html::lineup(lang, csrf, &list, &order, &blocked, &dead, true, None),
+        )
     }
 
     fn signed_in_post(
@@ -1016,6 +1131,9 @@ impl App {
                 "WireGuard removal",
             );
         }
+        if parts.as_slice() == ["lineup"] {
+            return self.lineup_post(request, lang, csrf, form);
+        }
         if parts.as_slice() == ["iptv"] {
             let (m3u, epg) = (field(form, "m3u_url").trim(), field(form, "epg_url").trim());
             if !apply::plausible_url(m3u) || !(epg.is_empty() || apply::plausible_url(epg)) {
@@ -1071,6 +1189,7 @@ impl App {
                     csrf,
                     &[],
                     &[],
+                    None,
                     Some(Notice::Error(Text::ConfigUnreadable)),
                 ),
             );
@@ -1550,6 +1669,9 @@ mod tests {
             asound: dir.join("asound"),
             audio_config: dir.join("audio.conf"),
             measure_report: dir.join("measure.txt"),
+            lineup_dir: dir.join("lineup"),
+            stats_dir: dir.join("stats"),
+            media_status: dir.join("media-status.json"),
         });
         Fixture { app, dir }
     }
@@ -2397,6 +2519,156 @@ mod tests {
             text(&get(&mut f.app, "/language", Some(&cookie))).contains(r#"value="tr" checked"#)
         );
         assert!(text(&get(&mut f.app, "/", Some(&cookie))).contains("Yönetim"));
+    }
+
+    #[test]
+    fn channels_page_shows_how_far_the_films_are() {
+        let mut f = fixture();
+        let (cookie, _) = signed_in(&mut f);
+        assert!(!text(&get(&mut f.app, "/channels", Some(&cookie))).contains("Filme aufbereiten"));
+        fs::write(
+            f.dir.join("media-status.json"),
+            r#"{"target": "h264", "encoder": "vaapi", "films": 4, "ready": 1, "failed": [],
+                "current": {"name": "film/<Ders>.mkv", "progress": 0.5}, "paused": true}"#,
+        )
+        .unwrap();
+        let page = text(&get(&mut f.app, "/channels", Some(&cookie)));
+        assert!(page.contains("H.264 über die Grafikkarte"));
+        assert!(page.contains("1 / 4 Filmen fertig"));
+        assert!(page.contains("&lt;Ders&gt;.mkv – 50 % (pausiert"));
+    }
+
+    #[test]
+    fn stats_page_sums_the_log_and_offers_it() {
+        let mut f = fixture();
+        let (cookie, _) = signed_in(&mut f);
+        assert!(text(&get(&mut f.app, "/stats", Some(&cookie))).contains("Noch keine Aufzeichnung"));
+        fs::create_dir_all(f.dir.join("stats")).unwrap();
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs();
+        fs::write(
+            f.dir.join("stats/viewing-2026-12.csv"),
+            format!(
+                "start,start_utc,seconds,number,key,name\n{},x,5400,1,iptv:trt1,TRT 1\n{},x,60,7,own:F,<F>\n",
+                now - 7200,
+                now - 40 * 86400
+            ),
+        )
+        .unwrap();
+        let page = text(&get(&mut f.app, "/stats", Some(&cookie)));
+        assert!(page.contains("<td>TRT 1</td><td>1:30</td><td>1:30</td><td>1:30</td><td>1:30</td>"));
+        assert!(
+            page.contains("<td>&lt;F&gt;</td><td>0:00</td><td>0:00</td><td>0:00</td><td>0:01</td>")
+        );
+        let csv = get(&mut f.app, "/stats/viewing.csv", Some(&cookie));
+        assert!(header(&csv, "Content-Disposition")
+            .unwrap()
+            .contains("attachment"));
+        assert!(text(&csv).contains("iptv:trt1,TRT 1"));
+        assert_ne!(get(&mut f.app, "/stats/viewing.csv", None).status, 200);
+    }
+
+    #[test]
+    fn lineup_page_moves_blocks_saves_and_releases() {
+        let mut f = fixture();
+        let (cookie, csrf) = signed_in(&mut f);
+        assert!(text(&get(&mut f.app, "/lineup", Some(&cookie))).contains("noch nicht gemeldet"));
+        fs::create_dir_all(f.dir.join("lineup")).unwrap();
+        fs::write(
+            f.dir.join("lineup/channels.json"),
+            r#"{"channels": [{"key": "iptv:trt1", "name": "TRT 1", "number": 1},
+                {"key": "iptv:k7", "name": "Kanal <7>", "number": null},
+                {"key": "own:Film", "name": "Film", "number": 2}]}"#,
+        )
+        .unwrap();
+        fs::write(f.dir.join("lineup/dead.json"), r#"{"iptv:trt1": 1}"#).unwrap();
+        let page = text(&get(&mut f.app, "/lineup", Some(&cookie)));
+        assert!(page.contains("Kanal &lt;7&gt;") && page.contains("gestört"));
+        assert!(page.contains(r#"name="blocked" value="1""#));
+        // Moving only changes the draft; nothing is sent to the TV yet.
+        let moved = text(&post(
+            &mut f.app,
+            "/lineup",
+            &cookie,
+            &format!("csrf={csrf}&order=0%2C1%2C2&blocked=1&act=up%3A2"),
+        ));
+        assert!(moved.contains(r#"name="order" value="0,2,1""#));
+        assert!(moved.contains("Noch nicht gespeichert"));
+        assert!(!f.dir.join("state/requests").exists());
+        let toggled = text(&post(
+            &mut f.app,
+            "/lineup",
+            &cookie,
+            &format!("csrf={csrf}&order=0%2C2%2C1&blocked=1&act=toggle%3A2"),
+        ));
+        assert!(toggled.contains(r#"name="blocked" value="""#));
+        let saved = post(
+            &mut f.app,
+            "/lineup",
+            &cookie,
+            &format!("csrf={csrf}&order=2%2C0%2C1&blocked=1&act=save"),
+        );
+        assert!(header(&saved, "Location")
+            .unwrap()
+            .ends_with("?back=/lineup"));
+        let request = pending_request(&f);
+        assert_eq!(request["kind"], "lineup");
+        assert_eq!(
+            request["order"],
+            serde_json::json!(["own:Film", "iptv:trt1", "iptv:k7"])
+        );
+        assert_eq!(request["blocked"], serde_json::json!(["iptv:k7"]));
+        fs::remove_dir_all(f.dir.join("state/requests")).unwrap();
+        post(
+            &mut f.app,
+            "/lineup",
+            &cookie,
+            &format!("csrf={csrf}&order=0%2C1%2C2&blocked=&release=0"),
+        );
+        let request = pending_request(&f);
+        assert_eq!(request["kind"], "dead-release");
+        assert_eq!(request["key"], "iptv:trt1");
+    }
+
+    #[test]
+    fn lineup_drafts_that_no_longer_fit_are_refused() {
+        let mut f = fixture();
+        let (cookie, csrf) = signed_in(&mut f);
+        fs::create_dir_all(f.dir.join("lineup")).unwrap();
+        fs::write(
+            f.dir.join("lineup/channels.json"),
+            r#"{"channels": [{"key": "iptv:a", "name": "A", "number": 1},
+                {"key": "iptv:b", "name": "B", "number": 2}]}"#,
+        )
+        .unwrap();
+        for body in [
+            "order=0%2C1%2C2&blocked=&act=save",
+            "order=0%2C0&blocked=&act=save",
+            "order=0%2C1&blocked=5&act=save",
+        ] {
+            let page = text(&post(
+                &mut f.app,
+                "/lineup",
+                &cookie,
+                &format!("csrf={csrf}&{body}"),
+            ));
+            assert!(page.contains("inzwischen geändert"), "{body}");
+        }
+        for body in [
+            "order=0%2C1&blocked=&act=up%3A9",
+            "order=0%2C1&blocked=&release=7",
+        ] {
+            let reply = post(
+                &mut f.app,
+                "/lineup",
+                &cookie,
+                &format!("csrf={csrf}&{body}"),
+            );
+            assert_eq!(reply.status, 400, "{body}");
+        }
+        assert!(!f.dir.join("state/requests").exists());
     }
 
     #[test]

@@ -170,6 +170,7 @@ pub fn channels(
     csrf: &str,
     list: &[crate::channels::Channel],
     films: &[usize],
+    media: Option<&crate::optimize::Status>,
     message: Option<Notice>,
 ) -> String {
     let mut rows = String::new();
@@ -197,14 +198,242 @@ pub fn channels(
 <h1>{title}</h1>
 {notice}<p>{intro}</p>
 <nav class="rows">{rows}</nav>
-<a class="button" href="/channels/new">+ {new}</a>"#,
+<a class="button" href="/channels/new">+ {new}</a>
+{media}"#,
         back = escape(t(lang, Text::Back)),
         title = escape(t(lang, Text::ChannelsTitle)),
         notice = notice(lang, message),
         intro = escape(t(lang, Text::ChannelsIntro)),
         new = escape(t(lang, Text::NewChannel)),
+        media = media.map(|m| media_status(lang, m)).unwrap_or_default(),
     );
     page(lang, Text::ChannelsTitle, &logout_form(lang, csrf), &body)
+}
+
+/// All channels of the TV: move, block and save; dead ones can be released.
+/// `order` and `blocked` are positions into `list` (the draft).
+#[allow(clippy::too_many_arguments)]
+pub fn lineup(
+    lang: Lang,
+    csrf: &str,
+    list: &[crate::lineup::Entry],
+    order: &[usize],
+    blocked: &std::collections::HashSet<usize>,
+    dead: &std::collections::HashSet<String>,
+    changed: bool,
+    message: Option<Notice>,
+) -> String {
+    let numbers = crate::lineup::numbers(order, blocked);
+    let button = |act: &str, row: usize, label: Text, text: &str, class: &str, disabled: bool| {
+        format!(
+            r#"<button class="{class}" type="submit" name="act" value="{act}:{row}" aria-label="{l}" title="{l}"{}>{text}</button>"#,
+            if disabled { " disabled" } else { "" },
+            l = escape(t(lang, label)),
+            text = escape(text),
+        )
+    };
+    let mut rows = String::new();
+    for (row, &i) in order.iter().enumerate() {
+        let entry = &list[i];
+        let is_blocked = blocked.contains(&i);
+        let state = if is_blocked {
+            format!(
+                r#"<span class="size">{}</span>"#,
+                escape(t(lang, Text::LineupBlocked))
+            )
+        } else if dead.contains(&entry.key) {
+            format!(
+                r#"<span class="size dead">{}</span><button class="link" type="submit" name="release" value="{i}">{}</button>"#,
+                escape(t(lang, Text::LineupDead)),
+                escape(t(lang, Text::LineupRelease))
+            )
+        } else {
+            String::new()
+        };
+        let toggle = if is_blocked {
+            button(
+                "toggle",
+                row,
+                Text::LineupUnblock,
+                t(lang, Text::LineupUnblock),
+                "link",
+                false,
+            )
+        } else {
+            button(
+                "toggle",
+                row,
+                Text::LineupBlock,
+                t(lang, Text::LineupBlock),
+                "link",
+                false,
+            )
+        };
+        let _ = write!(
+            rows,
+            r#"<div class="row film{grey}"><span class="num">{num}</span><span class="title">{name}<span class="size">{kind}</span>{state}</span><span class="actions">{up}{down}{toggle}</span></div>"#,
+            grey = if is_blocked { " blocked" } else { "" },
+            num = numbers[row].map_or("–".to_string(), |n| format!("{n:02}")),
+            name = escape(&entry.name),
+            kind = escape(t(
+                lang,
+                if entry.own {
+                    Text::LineupOwn
+                } else {
+                    Text::LineupInternet
+                }
+            )),
+            up = button("up", row, Text::MoveUp, "↑", "round", row == 0),
+            down = button(
+                "down",
+                row,
+                Text::MoveDown,
+                "↓",
+                "round",
+                row + 1 == order.len()
+            ),
+        );
+    }
+    let content = if list.is_empty() {
+        format!(
+            r#"<p class="empty">{}</p>"#,
+            escape(t(lang, Text::LineupEmpty))
+        )
+    } else {
+        format!(
+            r#"<form method="post" action="/lineup">{token}{order}{blocked}
+<div class="rows films">{rows}</div>
+{unsaved}<p class="hint">{hint}</p>
+<button type="submit" name="act" value="save">{save}</button>
+</form>"#,
+            token = hidden("csrf", csrf),
+            order = hidden("order", &crate::lineup::join(order.iter().copied())),
+            blocked = hidden("blocked", &{
+                let mut b: Vec<usize> = blocked.iter().copied().collect();
+                b.sort_unstable();
+                crate::lineup::join(b)
+            }),
+            unsaved = if changed {
+                format!(
+                    r#"<p class="msg warn" role="status">{}</p>"#,
+                    escape(t(lang, Text::LineupUnsaved))
+                )
+            } else {
+                String::new()
+            },
+            hint = escape(t(lang, Text::LineupHint)),
+            save = escape(t(lang, Text::LineupSave)),
+        )
+    };
+    let body = format!(
+        r#"<p><a href="/">← {back}</a></p>
+<h1>{title}</h1>
+{notice}<p>{intro}</p>
+{content}"#,
+        back = escape(t(lang, Text::Back)),
+        title = escape(t(lang, Text::LineupTitle)),
+        notice = notice(lang, message),
+        intro = escape(t(lang, Text::LineupIntro)),
+    );
+    page(lang, Text::LineupTitle, &logout_form(lang, csrf), &body)
+}
+
+/// Viewing time per channel (hours:minutes) over three windows and in all.
+pub fn stats(lang: Lang, csrf: &str, rows: &[crate::stats::Row]) -> String {
+    let mut table = String::new();
+    for row in rows {
+        let _ = write!(
+            table,
+            "<tr><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>",
+            escape(&row.name),
+            crate::stats::hours(row.seconds[0]),
+            crate::stats::hours(row.seconds[1]),
+            crate::stats::hours(row.seconds[2]),
+            crate::stats::hours(row.seconds[3]),
+        );
+    }
+    let content = if rows.is_empty() {
+        format!(
+            r#"<p class="empty">{}</p>"#,
+            escape(t(lang, Text::StatsEmpty))
+        )
+    } else {
+        format!(
+            r#"<table class="stats"><tr><th>{channel}</th><th>{day}</th><th>{week}</th><th>{month}</th><th>{all}</th></tr>{table}</table>
+<p class="hint">{unit}</p>
+<p><a class="row" href="/stats/viewing.csv" download>{download}</a></p>"#,
+            channel = escape(t(lang, Text::StatsChannel)),
+            day = escape(t(lang, Text::Stats24h)),
+            week = escape(t(lang, Text::Stats7d)),
+            month = escape(t(lang, Text::Stats30d)),
+            all = escape(t(lang, Text::StatsAll)),
+            unit = escape(t(lang, Text::StatsUnit)),
+            download = escape(t(lang, Text::StatsDownload)),
+        )
+    };
+    let body = format!(
+        r#"<p><a href="/">← {back}</a></p>
+<h1>{title}</h1>
+<p>{intro}</p>
+{content}"#,
+        back = escape(t(lang, Text::Back)),
+        title = escape(t(lang, Text::StatsTitle)),
+        intro = escape(t(lang, Text::StatsIntro)),
+    );
+    page(lang, Text::StatsTitle, &logout_form(lang, csrf), &body)
+}
+
+/// Film optimiser: how far it is, what it does now.
+fn media_status(lang: Lang, m: &crate::optimize::Status) -> String {
+    let how = format!(
+        "{} {}",
+        if m.target == "hevc" { "H.265" } else { "H.264" },
+        t(
+            lang,
+            if m.gpu {
+                Text::MediaGpu
+            } else {
+                Text::MediaCpu
+            }
+        )
+    );
+    let mut lines = vec![format!(
+        "<p>{}</p>",
+        escape(&t(lang, Text::MediaHint).replace("{how}", &how))
+    )];
+    lines.push(format!(
+        r#"<p class="msg ok" role="status">{} / {} {}</p>"#,
+        m.ready,
+        m.films,
+        escape(t(lang, Text::MediaReady))
+    ));
+    if let Some((name, progress)) = &m.current {
+        let note = if m.paused {
+            t(lang, Text::MediaPaused)
+        } else {
+            ""
+        };
+        lines.push(format!(
+            r#"<p>{} {} – {:.0} % {}</p><progress max="100" value="{:.0}"></progress>"#,
+            escape(t(lang, Text::MediaNow)),
+            escape(name),
+            progress * 100.0,
+            escape(note),
+            progress * 100.0
+        ));
+    }
+    if m.failed > 0 {
+        lines.push(format!(
+            r#"<p class="hint">{} {}</p>"#,
+            m.failed,
+            escape(t(lang, Text::MediaFailed))
+        ));
+    }
+    format!(
+        "<h2>{}</h2>\n{}",
+        escape(t(lang, Text::MediaTitle)),
+        lines.join("\n")
+    )
 }
 
 pub fn new_channel(
@@ -1571,11 +1800,13 @@ pub fn home(lang: Lang, csrf: &str, message: Option<Notice>) -> String {
         escape(t(lang, Text::LogOut))
     );
     let body = format!(
-        "<h1>{}</h1>\n{}<p>{}</p>\n<nav class=\"rows\"><a class=\"row\" href=\"/tv\">{}</a><a class=\"row\" href=\"/channels\">{}</a><a class=\"row\" href=\"/iptv\">{}</a><a class=\"row\" href=\"/remote\">{}</a><a class=\"row\" href=\"/controls\">{}</a><a class=\"row\" href=\"/language\">{}</a><a class=\"row\" href=\"/updates\">{}</a><a class=\"row\" href=\"/system\">{}</a></nav>",
+        "<h1>{}</h1>\n{}<p>{}</p>\n<nav class=\"rows\"><a class=\"row\" href=\"/tv\">{}</a><a class=\"row\" href=\"/lineup\">{}</a><a class=\"row\" href=\"/stats\">{}</a><a class=\"row\" href=\"/channels\">{}</a><a class=\"row\" href=\"/iptv\">{}</a><a class=\"row\" href=\"/remote\">{}</a><a class=\"row\" href=\"/controls\">{}</a><a class=\"row\" href=\"/language\">{}</a><a class=\"row\" href=\"/updates\">{}</a><a class=\"row\" href=\"/system\">{}</a></nav>",
         escape(t(lang, Text::HomeTitle)),
         notice(lang, message),
         escape(t(lang, Text::HomeIntro)),
         escape(t(lang, Text::TvTitle)),
+        escape(t(lang, Text::LineupTitle)),
+        escape(t(lang, Text::StatsTitle)),
         escape(t(lang, Text::ChannelsTitle)),
         escape(t(lang, Text::IptvTitle)),
         escape(t(lang, Text::RemoteTitle)),

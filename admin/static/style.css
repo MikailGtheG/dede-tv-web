@@ -79,6 +79,9 @@ a.row:focus-visible{outline:0.125rem solid var(--tint);outline-offset:-0.125rem}
 .row.film:not(:has(.actions))>span:first-child{flex-basis:100%;overflow-wrap:break-word}
 .row.film:not(:has(.actions)) .size{margin-right:auto}
 .rows.films .num{min-width:1.75rem;color:var(--secondary);font-weight:500}
+/* Channel list: blocked channels faded, dead ones marked. */
+.row.blocked .title{opacity:.45}
+.size.dead{display:inline;color:var(--red);margin-right:.5rem}
 .row button.round{width:2.25rem;height:2.25rem;min-height:0;padding:0;border-radius:50%;font-size:1rem;line-height:1}
 .row button:disabled{opacity:.3;cursor:default;filter:none}
 a.row>.size{margin-left:auto}
@@ -167,8 +170,12 @@ td:last-child{text-align:right}
 td form{display:inline-block;margin:0.1875rem 0 0.1875rem 0.375rem}
 td button{margin:0;width:auto;min-height:0;padding:0.375rem 0.875rem;border-radius:62.4375rem;font-size:0.9375rem}
 td button:not(.link):not(.danger){background:var(--fill);color:var(--tint)}
+/* Statistics: channel, then four time columns. */
+table.stats th{padding:0.5rem 1rem;text-align:right;font-weight:600;font-size:0.8125rem;color:var(--secondary);border-bottom:.5px solid var(--separator)}
+table.stats th:first-child{text-align:left}
+table.stats td:not(:first-child){text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap;color:var(--label);font-size:inherit}
 /* Phones: the key table fits the width (names and keys may wrap). */
-@media (max-width:30rem){td{padding:0.625rem 0.625rem}td:nth-child(2){white-space:normal}}
+@media (max-width:30rem){td{padding:0.625rem 0.625rem}td:nth-child(2){white-space:normal}table.stats th,table.stats td{padding:0.5rem 0.375rem}}
 em{font-style:normal;color:var(--secondary)}
 
 .qr{display:block;width:100%;max-width:18.75rem;margin:1rem auto;border-radius:var(--radius);background:#fff;padding:0.75rem}

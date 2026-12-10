@@ -333,6 +333,9 @@ fn main() {
             "DEDE_MEASURE_REPORT",
             "/run/dede-measure/report.txt",
         )),
+        lineup_dir: PathBuf::from(setting("DEDE_LINEUP_DIR", "/srv/dede-tv/lineup")),
+        stats_dir: PathBuf::from(setting("DEDE_STATS_DIR", "/srv/dede-tv/stats")),
+        media_status: PathBuf::from(setting("DEDE_MEDIA_STATUS", "/run/dede-media/status.json")),
     })));
     let server = match tiny_http::Server::http(&listen) {
         Ok(server) => Arc::new(server),
