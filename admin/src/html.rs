@@ -207,6 +207,134 @@ pub fn channels(
     page(lang, Text::ChannelsTitle, &logout_form(lang, csrf), &body)
 }
 
+/// All channels of the TV: move, block and save; dead ones can be released.
+/// `order` and `blocked` are positions into `list` (the draft).
+#[allow(clippy::too_many_arguments)]
+pub fn lineup(
+    lang: Lang,
+    csrf: &str,
+    list: &[crate::lineup::Entry],
+    order: &[usize],
+    blocked: &std::collections::HashSet<usize>,
+    dead: &std::collections::HashSet<String>,
+    changed: bool,
+    message: Option<Notice>,
+) -> String {
+    let numbers = crate::lineup::numbers(order, blocked);
+    let button = |act: &str, row: usize, label: Text, text: &str, class: &str, disabled: bool| {
+        format!(
+            r#"<button class="{class}" type="submit" name="act" value="{act}:{row}" aria-label="{l}" title="{l}"{}>{text}</button>"#,
+            if disabled { " disabled" } else { "" },
+            l = escape(t(lang, label)),
+            text = escape(text),
+        )
+    };
+    let mut rows = String::new();
+    for (row, &i) in order.iter().enumerate() {
+        let entry = &list[i];
+        let is_blocked = blocked.contains(&i);
+        let state = if is_blocked {
+            format!(
+                r#"<span class="size">{}</span>"#,
+                escape(t(lang, Text::LineupBlocked))
+            )
+        } else if dead.contains(&entry.key) {
+            format!(
+                r#"<span class="size dead">{}</span><button class="link" type="submit" name="release" value="{i}">{}</button>"#,
+                escape(t(lang, Text::LineupDead)),
+                escape(t(lang, Text::LineupRelease))
+            )
+        } else {
+            String::new()
+        };
+        let toggle = if is_blocked {
+            button(
+                "toggle",
+                row,
+                Text::LineupUnblock,
+                t(lang, Text::LineupUnblock),
+                "link",
+                false,
+            )
+        } else {
+            button(
+                "toggle",
+                row,
+                Text::LineupBlock,
+                t(lang, Text::LineupBlock),
+                "link",
+                false,
+            )
+        };
+        let _ = write!(
+            rows,
+            r#"<div class="row film{grey}"><span class="num">{num}</span><span class="title">{name}<span class="size">{kind}</span>{state}</span><span class="actions">{up}{down}{toggle}</span></div>"#,
+            grey = if is_blocked { " blocked" } else { "" },
+            num = numbers[row].map_or("–".to_string(), |n| format!("{n:02}")),
+            name = escape(&entry.name),
+            kind = escape(t(
+                lang,
+                if entry.own {
+                    Text::LineupOwn
+                } else {
+                    Text::LineupInternet
+                }
+            )),
+            up = button("up", row, Text::MoveUp, "↑", "round", row == 0),
+            down = button(
+                "down",
+                row,
+                Text::MoveDown,
+                "↓",
+                "round",
+                row + 1 == order.len()
+            ),
+        );
+    }
+    let content = if list.is_empty() {
+        format!(
+            r#"<p class="empty">{}</p>"#,
+            escape(t(lang, Text::LineupEmpty))
+        )
+    } else {
+        format!(
+            r#"<form method="post" action="/lineup">{token}{order}{blocked}
+<div class="rows films">{rows}</div>
+{unsaved}<p class="hint">{hint}</p>
+<button type="submit" name="act" value="save">{save}</button>
+</form>"#,
+            token = hidden("csrf", csrf),
+            order = hidden("order", &crate::lineup::join(order.iter().copied())),
+            blocked = hidden("blocked", &{
+                let mut b: Vec<usize> = blocked.iter().copied().collect();
+                b.sort_unstable();
+                crate::lineup::join(b)
+            }),
+            unsaved = if changed {
+                format!(
+                    r#"<p class="msg warn" role="status">{}</p>"#,
+                    escape(t(lang, Text::LineupUnsaved))
+                )
+            } else {
+                String::new()
+            },
+            hint = escape(t(lang, Text::LineupHint)),
+            save = escape(t(lang, Text::LineupSave)),
+        )
+    };
+    let body = format!(
+        r#"<p><a href="/">← {back}</a></p>
+<h1>{title}</h1>
+{notice}<p>{intro}</p>
+{content}"#,
+        back = escape(t(lang, Text::Back)),
+        title = escape(t(lang, Text::LineupTitle)),
+        notice = notice(lang, message),
+        intro = escape(t(lang, Text::LineupIntro)),
+    );
+    page(lang, Text::LineupTitle, &logout_form(lang, csrf), &body)
+}
+
 pub fn new_channel(
     lang: Lang,
     csrf: &str,
@@ -1571,11 +1699,12 @@ pub fn home(lang: Lang, csrf: &str, message: Option<Notice>) -> String {
         escape(t(lang, Text::LogOut))
     );
     let body = format!(
-        "<h1>{}</h1>\n{}<p>{}</p>\n<nav class=\"rows\"><a class=\"row\" href=\"/tv\">{}</a><a class=\"row\" href=\"/channels\">{}</a><a class=\"row\" href=\"/iptv\">{}</a><a class=\"row\" href=\"/remote\">{}</a><a class=\"row\" href=\"/controls\">{}</a><a class=\"row\" href=\"/language\">{}</a><a class=\"row\" href=\"/updates\">{}</a><a class=\"row\" href=\"/system\">{}</a></nav>",
+        "<h1>{}</h1>\n{}<p>{}</p>\n<nav class=\"rows\"><a class=\"row\" href=\"/tv\">{}</a><a class=\"row\" href=\"/lineup\">{}</a><a class=\"row\" href=\"/channels\">{}</a><a class=\"row\" href=\"/iptv\">{}</a><a class=\"row\" href=\"/remote\">{}</a><a class=\"row\" href=\"/controls\">{}</a><a class=\"row\" href=\"/language\">{}</a><a class=\"row\" href=\"/updates\">{}</a><a class=\"row\" href=\"/system\">{}</a></nav>",
         escape(t(lang, Text::HomeTitle)),
         notice(lang, message),
         escape(t(lang, Text::HomeIntro)),
         escape(t(lang, Text::TvTitle)),
+        escape(t(lang, Text::LineupTitle)),
         escape(t(lang, Text::ChannelsTitle)),
         escape(t(lang, Text::IptvTitle)),
         escape(t(lang, Text::RemoteTitle)),
