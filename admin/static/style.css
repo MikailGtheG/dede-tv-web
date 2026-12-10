@@ -79,6 +79,9 @@ a.row:focus-visible{outline:0.125rem solid var(--tint);outline-offset:-0.125rem}
 .row.film:not(:has(.actions))>span:first-child{flex-basis:100%;overflow-wrap:break-word}
 .row.film:not(:has(.actions)) .size{margin-right:auto}
 .rows.films .num{min-width:1.75rem;color:var(--secondary);font-weight:500}
+/* Channel list: blocked channels faded, dead ones marked. */
+.row.blocked .title{opacity:.45}
+.size.dead{display:inline;color:var(--red);margin-right:.5rem}
 .row button.round{width:2.25rem;height:2.25rem;min-height:0;padding:0;border-radius:50%;font-size:1rem;line-height:1}
 .row button:disabled{opacity:.3;cursor:default;filter:none}
 a.row>.size{margin-left:auto}
