@@ -15,6 +15,7 @@ use crate::ipv6;
 use crate::lineup;
 use crate::media;
 use crate::remote;
+use crate::stats;
 use crate::tv;
 use crate::update;
 use std::fs;
@@ -64,6 +65,8 @@ pub struct Config {
     pub measure_report: PathBuf,
     /// The TV's channel list and dead channels (dede_lineup).
     pub lineup_dir: PathBuf,
+    /// The guard's viewing log (stats).
+    pub stats_dir: PathBuf,
 }
 
 pub struct Request {
@@ -471,6 +474,25 @@ impl App {
         let notice = notice_from_query(&request.query);
         let parts: Vec<&str> = request.path.trim_matches('/').split('/').collect();
         match parts.as_slice() {
+            ["stats"] => {
+                let now = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_or(0, |d| d.as_secs());
+                let rows = stats::summary(&stats::read(&self.config.stats_dir), now);
+                Response::html(200, html::stats(lang, csrf, &rows))
+            }
+            ["stats", "viewing.csv"] => Response {
+                status: 200,
+                headers: vec![
+                    ("Content-Type", "text/csv; charset=utf-8".into()),
+                    (
+                        "Content-Disposition",
+                        r#"attachment; filename="dede-tv-sehstatistik.csv""#.into(),
+                    ),
+                    ("Cache-Control", "no-store".into()),
+                ],
+                body: stats::export(&self.config.stats_dir),
+            },
             ["lineup"] => {
                 let list = lineup::read(&self.config.lineup_dir);
                 let order: Vec<usize> = (0..list.len()).collect();
@@ -1633,6 +1655,7 @@ mod tests {
             audio_config: dir.join("audio.conf"),
             measure_report: dir.join("measure.txt"),
             lineup_dir: dir.join("lineup"),
+            stats_dir: dir.join("stats"),
         });
         Fixture { app, dir }
     }
@@ -2480,6 +2503,38 @@ mod tests {
             text(&get(&mut f.app, "/language", Some(&cookie))).contains(r#"value="tr" checked"#)
         );
         assert!(text(&get(&mut f.app, "/", Some(&cookie))).contains("Yönetim"));
+    }
+
+    #[test]
+    fn stats_page_sums_the_log_and_offers_it() {
+        let mut f = fixture();
+        let (cookie, _) = signed_in(&mut f);
+        assert!(text(&get(&mut f.app, "/stats", Some(&cookie))).contains("Noch keine Aufzeichnung"));
+        fs::create_dir_all(f.dir.join("stats")).unwrap();
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs();
+        fs::write(
+            f.dir.join("stats/viewing-2026-12.csv"),
+            format!(
+                "start,start_utc,seconds,number,key,name\n{},x,5400,1,iptv:trt1,TRT 1\n{},x,60,7,own:F,<F>\n",
+                now - 7200,
+                now - 40 * 86400
+            ),
+        )
+        .unwrap();
+        let page = text(&get(&mut f.app, "/stats", Some(&cookie)));
+        assert!(page.contains("<td>TRT 1</td><td>1:30</td><td>1:30</td><td>1:30</td><td>1:30</td>"));
+        assert!(
+            page.contains("<td>&lt;F&gt;</td><td>0:00</td><td>0:00</td><td>0:00</td><td>0:01</td>")
+        );
+        let csv = get(&mut f.app, "/stats/viewing.csv", Some(&cookie));
+        assert!(header(&csv, "Content-Disposition")
+            .unwrap()
+            .contains("attachment"));
+        assert!(text(&csv).contains("iptv:trt1,TRT 1"));
+        assert_ne!(get(&mut f.app, "/stats/viewing.csv", None).status, 200);
     }
 
     #[test]
