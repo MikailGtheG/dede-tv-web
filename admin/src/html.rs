@@ -560,6 +560,195 @@ pub fn cameras(
     page(lang, Text::CamTitle, &logout_form(lang, csrf), &body)
 }
 
+/// Prayer times: the place (id, or chosen from country, state and place
+/// lists), the prayers with an Ezan, the Ezan file and the stored times.
+#[allow(clippy::too_many_arguments)]
+pub fn prayer(
+    lang: Lang,
+    csrf: &str,
+    config: &crate::prayer::Config,
+    chosen: (Option<&str>, Option<&str>),
+    lists: &[(&str, Option<crate::prayer::Places>)],
+    days: &[crate::prayer::Day],
+    last: Option<&str>,
+    ezan: Option<u64>,
+    message: Option<Notice>,
+) -> String {
+    use crate::prayer::{NAMES, PRAYERS};
+    let tx = |text| escape(t(lang, text));
+    let place = if config.place_id.is_empty() {
+        tx(Text::PrayerNoPlace)
+    } else if config.place_name.is_empty() {
+        format!(
+            "{} {}",
+            tx(Text::PrayerPlaceNumber),
+            escape(&config.place_id)
+        )
+    } else {
+        format!(
+            "{} ({})",
+            escape(&config.place_name),
+            escape(&config.place_id)
+        )
+    };
+    let mut table = String::new();
+    if !days.is_empty() {
+        table.push_str("<table class=\"stats\"><tr><th></th>");
+        for (date, _) in days {
+            let _ = write!(table, "<th>{}.{}.</th>", &date[8..10], &date[5..7]);
+        }
+        table.push_str("</tr>");
+        for (i, (_, name)) in NAMES.iter().enumerate() {
+            let _ = write!(table, "<tr><td>{name}</td>");
+            for (_, times) in days {
+                let _ = write!(table, "<td>{}</td>", escape(&times[i]));
+            }
+            table.push_str("</tr>");
+        }
+        table.push_str("</table>");
+    }
+    let stored = match last {
+        Some(last) => format!(
+            r#"<p class="hint">{} {}.{}.{}</p>"#,
+            tx(Text::PrayerUntil),
+            &last[8..10],
+            &last[5..7],
+            &last[..4]
+        ),
+        None if !config.place_id.is_empty() => {
+            format!(r#"<p class="empty">{}</p>"#, tx(Text::PrayerNoTimes))
+        }
+        None => String::new(),
+    };
+    let mut switches = String::new();
+    for (i, key) in PRAYERS.iter().enumerate() {
+        let name = NAMES.iter().find(|(k, _)| k == key).map_or("", |(_, n)| n);
+        let _ = write!(
+            switches,
+            r#"<label class="choice"><input type="checkbox" name="ezan_{key}" value="1"{checked}> {name}</label>"#,
+            checked = if config.ezan[i] { " checked" } else { "" }
+        );
+    }
+    let mut chooser = String::new();
+    let mut carried = String::new();
+    for (field, list) in lists {
+        let selected = match *field {
+            "ulke" => chosen.0,
+            "sehir" => chosen.1,
+            _ => None,
+        };
+        let title = match *field {
+            "ulke" => Text::PrayerCountry,
+            "sehir" => Text::PrayerState,
+            _ => Text::PrayerDistrict,
+        };
+        let Some(list) = list else {
+            let _ = write!(
+                chooser,
+                r#"<p class="empty">{}</p>"#,
+                tx(Text::PrayerListMissing)
+            );
+            break;
+        };
+        let mut options = r#"<option value="">–</option>"#.to_string();
+        for (id, name) in list {
+            let mark =
+                if Some(id.as_str()) == selected || (*field == "ilce" && *id == config.place_id) {
+                    " selected"
+                } else {
+                    ""
+                };
+            let _ = write!(
+                options,
+                r#"<option value="{}"{mark}>{}</option>"#,
+                escape(id),
+                escape(name)
+            );
+        }
+        if *field == "ilce" {
+            let _ = write!(
+                chooser,
+                r#"<form method="post" action="/prayer">{token}<label for="pi">{title}</label><select id="pi" name="place_id">{options}</select>{keep}<button type="submit">{take}</button></form>"#,
+                token = hidden("csrf", csrf),
+                title = tx(title),
+                keep = (0..PRAYERS.len())
+                    .filter(|i| config.ezan[*i])
+                    .map(|i| hidden(&format!("ezan_{}", PRAYERS[i]), "1"))
+                    .collect::<String>(),
+                take = tx(Text::PrayerTake),
+            );
+        } else {
+            let _ = write!(
+                chooser,
+                r#"<form method="get" action="/prayer">{carried}<label for="p{field}">{title}</label><select id="p{field}" name="{field}">{options}</select><button type="submit">{next}</button></form>"#,
+                title = tx(title),
+                next = tx(Text::PrayerNext),
+            );
+            if let Some(selected) = selected {
+                let _ = write!(
+                    carried,
+                    r#"<input type="hidden" name="{field}" value="{}">"#,
+                    escape(selected)
+                );
+            }
+        }
+    }
+    let ezan_state = match ezan {
+        Some(bytes) => format!(
+            "{} ({:.1} MB)",
+            tx(Text::PrayerEzanStored),
+            bytes as f64 / 1_048_576.0
+        ),
+        None => tx(Text::PrayerEzanMissing),
+    };
+    let body = format!(
+        r#"<p><a href="/">← {back}</a></p>
+<h1>{title}</h1>
+{notice}<p>{intro}</p>
+<h2>{place_title}</h2>
+<p><b>{place}</b></p>
+{stored}{table}
+<form method="post" action="/prayer">
+{token}
+<label for="pid">{id_label}</label>
+<input id="pid" name="place_id" inputmode="numeric" maxlength="6" autocomplete="off" value="{place_id}">
+<p class="hint">{id_hint}</p>
+<h2>{ezan_title}</h2>
+{switches}
+<button type="submit">{save}</button>
+</form>
+<h2>{choose_title}</h2>
+{chooser}
+<h2>{file_title}</h2>
+<p>{ezan_state}</p>
+<form method="post" action="/prayer/ezan" enctype="multipart/form-data">
+{token}
+<input type="file" name="ezan" accept="audio/mpeg,.mp3" required>
+<button type="submit">{upload}</button>
+</form>
+<form method="post" action="/prayer/test">
+{token}
+<button type="submit">{test}</button>
+</form>"#,
+        back = tx(Text::Back),
+        title = tx(Text::PrayerTitle),
+        notice = notice(lang, message),
+        intro = tx(Text::PrayerIntro),
+        place_title = tx(Text::PrayerPlace),
+        token = hidden("csrf", csrf),
+        id_label = tx(Text::PrayerId),
+        place_id = escape(&config.place_id),
+        id_hint = tx(Text::PrayerIdHint),
+        ezan_title = tx(Text::PrayerEzanAt),
+        save = tx(Text::Save),
+        choose_title = tx(Text::PrayerChoose),
+        file_title = tx(Text::PrayerFile),
+        upload = tx(Text::PrayerUpload),
+        test = tx(Text::PrayerTest),
+    );
+    page(lang, Text::PrayerTitle, &logout_form(lang, csrf), &body)
+}
+
 /// Viewing time per channel (hours:minutes) over three windows and in all.
 pub fn stats(lang: Lang, csrf: &str, rows: &[crate::stats::Row]) -> String {
     let mut table = String::new();
@@ -2022,13 +2211,14 @@ pub fn home(lang: Lang, csrf: &str, message: Option<Notice>) -> String {
         escape(t(lang, Text::LogOut))
     );
     let body = format!(
-        "<h1>{}</h1>\n{}<p>{}</p>\n<nav class=\"rows\"><a class=\"row\" href=\"/tv\">{}</a><a class=\"row\" href=\"/lineup\">{}</a><a class=\"row\" href=\"/stats\">{}</a><a class=\"row\" href=\"/cameras\">{}</a><a class=\"row\" href=\"/channels\">{}</a><a class=\"row\" href=\"/iptv\">{}</a><a class=\"row\" href=\"/remote\">{}</a><a class=\"row\" href=\"/controls\">{}</a><a class=\"row\" href=\"/language\">{}</a><a class=\"row\" href=\"/updates\">{}</a><a class=\"row\" href=\"/system\">{}</a></nav>",
+        "<h1>{}</h1>\n{}<p>{}</p>\n<nav class=\"rows\"><a class=\"row\" href=\"/tv\">{}</a><a class=\"row\" href=\"/lineup\">{}</a><a class=\"row\" href=\"/stats\">{}</a><a class=\"row\" href=\"/prayer\">{}</a><a class=\"row\" href=\"/cameras\">{}</a><a class=\"row\" href=\"/channels\">{}</a><a class=\"row\" href=\"/iptv\">{}</a><a class=\"row\" href=\"/remote\">{}</a><a class=\"row\" href=\"/controls\">{}</a><a class=\"row\" href=\"/language\">{}</a><a class=\"row\" href=\"/updates\">{}</a><a class=\"row\" href=\"/system\">{}</a></nav>",
         escape(t(lang, Text::HomeTitle)),
         notice(lang, message),
         escape(t(lang, Text::HomeIntro)),
         escape(t(lang, Text::TvTitle)),
         escape(t(lang, Text::LineupTitle)),
         escape(t(lang, Text::StatsTitle)),
+        escape(t(lang, Text::PrayerTitle)),
         escape(t(lang, Text::CamTitle)),
         escape(t(lang, Text::ChannelsTitle)),
         escape(t(lang, Text::IptvTitle)),

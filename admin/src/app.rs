@@ -16,6 +16,7 @@ use crate::ipv6;
 use crate::lineup;
 use crate::media;
 use crate::optimize;
+use crate::prayer;
 use crate::remote;
 use crate::stats;
 use crate::tv;
@@ -76,6 +77,9 @@ pub struct Config {
     /// The camera service's report and its recordings.
     pub camera_status: PathBuf,
     pub camera_root: PathBuf,
+    /// Prayer times: settings (dede-admin-apply) and dede-prayer's folder.
+    pub prayer_config: PathBuf,
+    pub prayer_dir: PathBuf,
 }
 
 pub struct Request {
@@ -472,6 +476,10 @@ impl App {
         )
     }
 
+    pub fn prayer_dir(&self) -> PathBuf {
+        self.config.prayer_dir.clone()
+    }
+
     pub fn live_socket(&self) -> PathBuf {
         self.config.live_socket.clone()
     }
@@ -500,6 +508,43 @@ impl App {
                     .map_or(0, |d| d.as_secs());
                 let rows = stats::summary(&stats::read(&self.config.stats_dir), now);
                 Response::html(200, html::stats(lang, csrf, &rows))
+            }
+            ["prayer"] => {
+                let config = prayer::read_config(&self.config.prayer_config);
+                let dir = &self.config.prayer_dir;
+                let wait = std::time::Duration::from_secs(4);
+                let ulke = query_value(&request.query, "ulke").filter(|v| prayer::valid_id(v));
+                let sehir = query_value(&request.query, "sehir").filter(|v| prayer::valid_id(v));
+                let mut lists = vec![("ulke", prayer::list_or_fetch(dir, "ulkeler", wait))];
+                if let Some(ulke) = &ulke {
+                    lists.push((
+                        "sehir",
+                        prayer::list_or_fetch(dir, &format!("sehirler-{ulke}"), wait),
+                    ));
+                }
+                if let (Some(_), Some(sehir)) = (&ulke, &sehir) {
+                    lists.push((
+                        "ilce",
+                        prayer::list_or_fetch(dir, &format!("ilceler-{sehir}"), wait),
+                    ));
+                }
+                let today = prayer::local_today();
+                let (days, last) = prayer::days(dir, &config.place_id, &today, 2);
+                let ezan = fs::metadata(prayer::ezan_file(dir)).map(|m| m.len()).ok();
+                Response::html(
+                    200,
+                    html::prayer(
+                        lang,
+                        csrf,
+                        &config,
+                        (ulke.as_deref(), sehir.as_deref()),
+                        &lists,
+                        &days,
+                        last.as_deref(),
+                        ezan,
+                        notice,
+                    ),
+                )
             }
             ["cameras"] => {
                 let settings = cameras::read_settings(&self.config.camera_public);
@@ -823,6 +868,30 @@ impl App {
                 Response::redirect(&format!("{back}?n=save-failed"))
             }
         }
+    }
+
+    /// The place comes as an id (typed, or chosen from the lists); its name
+    /// from the chosen list or the lists fetched so far.
+    fn prayer_post(&self, request: &Request, form: &[(String, String)]) -> Response {
+        let id = field(form, "place_id").trim();
+        if !id.is_empty() && !prayer::valid_id(id) {
+            return Response::redirect("/prayer?n=place-invalid");
+        }
+        let name = if id.is_empty() {
+            String::new()
+        } else {
+            prayer::name_for(&self.config.prayer_dir, id).unwrap_or_default()
+        };
+        let mut ezan = [false; 5];
+        for (i, key) in prayer::PRAYERS.iter().enumerate() {
+            ezan[i] = field(form, &format!("ezan_{key}")) == "1";
+        }
+        self.queued(
+            apply::submit_prayer(&self.config.state_dir, id, &name, ezan),
+            "/prayer",
+            request,
+            "prayer times",
+        )
     }
 
     /// Rows with an empty name are dropped; the root helper checks again.
@@ -1216,6 +1285,15 @@ impl App {
         }
         if parts.as_slice() == ["cameras"] {
             return self.cameras_post(request, form);
+        }
+        if parts.as_slice() == ["prayer"] {
+            return self.prayer_post(request, form);
+        }
+        if parts.as_slice() == ["prayer", "test"] {
+            return match fs::write(self.config.runtime_dir.join("ezan-test"), b"test\n") {
+                Ok(()) => Response::redirect("/prayer?n=ezan-test"),
+                Err(_) => Response::redirect("/prayer?n=save-failed"),
+            };
         }
         if parts.as_slice() == ["cameras", "fetch"] {
             let settings = cameras::read_settings(&self.config.camera_public);
@@ -1622,6 +1700,10 @@ fn notice_from_query(query: &str) -> Option<Notice> {
         "cam-invalid" => Some(Notice::Error(Text::CamInvalid)),
         "fetch-invalid" => Some(Notice::Error(Text::CamFetchInvalid)),
         "fetch-queued" => Some(Notice::Ok(Text::CamFetchQueued)),
+        "place-invalid" => Some(Notice::Error(Text::PrayerPlaceInvalid)),
+        "ezan-test" => Some(Notice::Ok(Text::PrayerTestPlayed)),
+        "ezan-saved" => Some(Notice::Ok(Text::PrayerEzanSaved)),
+        "ezan-bad" => Some(Notice::Error(Text::PrayerEzanBad)),
         _ => None,
     }
 }
@@ -1787,6 +1869,8 @@ mod tests {
             camera_public: dir.join("cameras-public.json"),
             camera_status: dir.join("camera-status.json"),
             camera_root: dir.join("cameras"),
+            prayer_config: dir.join("prayer.json"),
+            prayer_dir: dir.join("prayer"),
         });
         Fixture { app, dir }
     }
@@ -2683,6 +2767,78 @@ mod tests {
             .contains("attachment"));
         assert!(text(&csv).contains("iptv:trt1,TRT 1"));
         assert_ne!(get(&mut f.app, "/stats/viewing.csv", None).status, 200);
+    }
+
+    #[test]
+    fn prayer_page_shows_times_chooses_places_and_saves() {
+        let mut f = fixture();
+        let (cookie, csrf) = signed_in(&mut f);
+        let dir = f.dir.join("prayer");
+        fs::create_dir_all(dir.join("places")).unwrap();
+        fs::write(
+            dir.join("places/ulkeler.json"),
+            r#"[{"id": "13", "name": "ALMANYA"}]"#,
+        )
+        .unwrap();
+        fs::write(
+            dir.join("places/sehirler-13.json"),
+            r#"[{"id": "859", "name": "NORDRHEIN-WESTFALEN"}]"#,
+        )
+        .unwrap();
+        fs::write(
+            dir.join("places/ilceler-859.json"),
+            r#"[{"id": "11007", "name": "DUISBURG"}, {"id": "33305", "name": "AACHEN"}]"#,
+        )
+        .unwrap();
+        let today = prayer::local_today();
+        fs::write(
+            dir.join("times.json"),
+            format!(
+                r#"{{"place_id": "11007", "days": {{"{today}": {{"imsak": "06:24", "gunes": "08:20",
+                   "ogle": "12:31", "ikindi": "14:12", "aksam": "16:31", "yatsi": "18:14"}}}}}}"#
+            ),
+        )
+        .unwrap();
+        fs::write(
+            f.dir.join("prayer.json"),
+            r#"{"place_id": "11007", "place_name": "DUISBURG", "ezan": {"ogle": true}}"#,
+        )
+        .unwrap();
+        let page = text(&get(&mut f.app, "/prayer?ulke=13&sehir=859", Some(&cookie)));
+        assert!(page.contains("DUISBURG (11007)") && page.contains("<td>14:12</td>"));
+        assert!(page.contains(r#"<option value="11007" selected>DUISBURG</option>"#));
+        assert!(page.contains(r#"<option value="859" selected>"#));
+        assert!(page.contains(r#"name="ezan_ogle" value="1" checked"#));
+        assert!(page.contains(r#"<input type="hidden" name="ulke" value="13">"#));
+
+        let bad = post(
+            &mut f.app,
+            "/prayer",
+            &cookie,
+            &format!("csrf={csrf}&place_id=1x"),
+        );
+        assert!(header(&bad, "Location")
+            .unwrap()
+            .ends_with("n=place-invalid"));
+        let saved = post(
+            &mut f.app,
+            "/prayer",
+            &cookie,
+            &format!("csrf={csrf}&place_id=33305&ezan_ikindi=1&ezan_yatsi=1"),
+        );
+        assert!(header(&saved, "Location")
+            .unwrap()
+            .ends_with("?back=/prayer"));
+        let request = pending_request(&f);
+        assert_eq!(request["kind"], "prayer");
+        assert_eq!(request["place_name"], "AACHEN");
+        assert_eq!(
+            request["ezan"],
+            serde_json::json!({"imsak": false, "ogle": false, "ikindi": true, "aksam": false, "yatsi": true})
+        );
+        let test = post(&mut f.app, "/prayer/test", &cookie, &format!("csrf={csrf}"));
+        assert!(header(&test, "Location").unwrap().ends_with("n=ezan-test"));
+        assert!(f.dir.join("run/ezan-test").exists());
     }
 
     #[test]
