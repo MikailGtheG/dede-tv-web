@@ -170,6 +170,7 @@ pub fn channels(
     csrf: &str,
     list: &[crate::channels::Channel],
     films: &[usize],
+    media: Option<&crate::optimize::Status>,
     message: Option<Notice>,
 ) -> String {
     let mut rows = String::new();
@@ -197,12 +198,14 @@ pub fn channels(
 <h1>{title}</h1>
 {notice}<p>{intro}</p>
 <nav class="rows">{rows}</nav>
-<a class="button" href="/channels/new">+ {new}</a>"#,
+<a class="button" href="/channels/new">+ {new}</a>
+{media}"#,
         back = escape(t(lang, Text::Back)),
         title = escape(t(lang, Text::ChannelsTitle)),
         notice = notice(lang, message),
         intro = escape(t(lang, Text::ChannelsIntro)),
         new = escape(t(lang, Text::NewChannel)),
+        media = media.map(|m| media_status(lang, m)).unwrap_or_default(),
     );
     page(lang, Text::ChannelsTitle, &logout_form(lang, csrf), &body)
 }
@@ -378,6 +381,59 @@ pub fn stats(lang: Lang, csrf: &str, rows: &[crate::stats::Row]) -> String {
         intro = escape(t(lang, Text::StatsIntro)),
     );
     page(lang, Text::StatsTitle, &logout_form(lang, csrf), &body)
+}
+
+/// Film optimiser: how far it is, what it does now.
+fn media_status(lang: Lang, m: &crate::optimize::Status) -> String {
+    let how = format!(
+        "{} {}",
+        if m.target == "hevc" { "H.265" } else { "H.264" },
+        t(
+            lang,
+            if m.gpu {
+                Text::MediaGpu
+            } else {
+                Text::MediaCpu
+            }
+        )
+    );
+    let mut lines = vec![format!(
+        "<p>{}</p>",
+        escape(&t(lang, Text::MediaHint).replace("{how}", &how))
+    )];
+    lines.push(format!(
+        r#"<p class="msg ok" role="status">{} / {} {}</p>"#,
+        m.ready,
+        m.films,
+        escape(t(lang, Text::MediaReady))
+    ));
+    if let Some((name, progress)) = &m.current {
+        let note = if m.paused {
+            t(lang, Text::MediaPaused)
+        } else {
+            ""
+        };
+        lines.push(format!(
+            r#"<p>{} {} – {:.0} % {}</p><progress max="100" value="{:.0}"></progress>"#,
+            escape(t(lang, Text::MediaNow)),
+            escape(name),
+            progress * 100.0,
+            escape(note),
+            progress * 100.0
+        ));
+    }
+    if m.failed > 0 {
+        lines.push(format!(
+            r#"<p class="hint">{} {}</p>"#,
+            m.failed,
+            escape(t(lang, Text::MediaFailed))
+        ));
+    }
+    format!(
+        "<h2>{}</h2>\n{}",
+        escape(t(lang, Text::MediaTitle)),
+        lines.join("\n")
+    )
 }
 
 pub fn new_channel(
