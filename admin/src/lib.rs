@@ -14,6 +14,7 @@ pub mod ipv6;
 pub mod lineup;
 pub mod media;
 pub mod optimize;
+pub mod prayer;
 pub mod remote;
 pub mod stats;
 pub mod tv;

@@ -195,6 +195,23 @@ pub fn submit_cameras(
     )
 }
 
+/// Place of the prayer times and the prayers with an Ezan.
+pub fn submit_prayer(
+    state: &Path,
+    place_id: &str,
+    place_name: &str,
+    ezan: [bool; 5],
+) -> std::io::Result<String> {
+    let mut switches = serde_json::Map::new();
+    for (key, on) in crate::prayer::PRAYERS.iter().zip(ezan) {
+        switches.insert((*key).to_string(), Value::Bool(on));
+    }
+    queue(
+        state,
+        json!({"kind": "prayer", "place_id": place_id, "place_name": place_name, "ezan": switches}),
+    )
+}
+
 fn queue(state: &Path, mut request: Value) -> std::io::Result<String> {
     let id = random_token()[..32].to_string();
     request["id"] = json!(id);

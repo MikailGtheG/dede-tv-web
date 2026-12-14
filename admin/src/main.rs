@@ -5,7 +5,7 @@
 use dede_tv_admin::app::{
     same_origin, App, Config, Request, Response, LIVE_UPLOAD_MAX, MAX_FORM_BYTES,
 };
-use dede_tv_admin::{backup, channels, html, media, tv};
+use dede_tv_admin::{backup, channels, html, media, prayer, tv};
 use std::env;
 use std::io::{Read, Write};
 use std::path::PathBuf;
@@ -227,6 +227,53 @@ fn restore_upload(app: &Mutex<App>, mut request: tiny_http::Request, envelope: R
     }
 }
 
+/// The Ezan file (MP3), replaced only once it arrived whole.
+fn ezan_upload(app: &Mutex<App>, mut request: tiny_http::Request, envelope: Request) {
+    let (csrf, lang, dir) = {
+        let app = app.lock().unwrap();
+        (
+            app.session_csrf(envelope.cookie.as_deref()),
+            app.lang_now(),
+            app.prayer_dir(),
+        )
+    };
+    let (Some(csrf), true) = (csrf, same_origin(&envelope)) else {
+        return respond(request, Response::forbidden(html::rejected(lang)));
+    };
+    let Some(boundary) = header(&request, "Content-Type").and_then(|t| media::boundary(&t)) else {
+        return respond(request, redirect("/prayer?n=ezan-bad".into()));
+    };
+    let part = dir.join(".ezan.part");
+    let result = std::fs::File::create(&part)
+        .map_err(|_| media::UploadError::Io)
+        .and_then(|file| {
+            let mut sink = prayer::Limited {
+                inner: std::io::BufWriter::new(file),
+                written: 0,
+            };
+            media::receive_part(request.as_reader(), &boundary, &csrf, "ezan", &mut sink)?;
+            sink.inner.flush().map_err(|_| media::UploadError::Io)
+        });
+    let mut head = [0u8; 4];
+    let complete = result.is_ok()
+        && std::fs::File::open(&part)
+            .and_then(|mut f| std::io::Read::read_exact(&mut f, &mut head))
+            .is_ok()
+        && prayer::looks_like_mp3(&head)
+        && std::fs::rename(&part, prayer::ezan_file(&dir)).is_ok();
+    let _ = std::fs::remove_file(&part);
+    match result {
+        Err(media::UploadError::Forbidden) => {
+            respond(request, Response::forbidden(html::rejected(lang)))
+        }
+        _ if complete => {
+            eprintln!("dede-tv-admin: Ezan file uploaded from {}", envelope.remote);
+            respond(request, redirect("/prayer?n=ezan-saved".into()))
+        }
+        _ => respond(request, redirect("/prayer?n=ezan-bad".into())),
+    }
+}
+
 /// A camera recording, streamed from disk.
 fn camera_clip(app: &Mutex<App>, request: tiny_http::Request, envelope: &Request) {
     let path = app
@@ -306,6 +353,9 @@ fn serve(app: &Mutex<App>, mut request: tiny_http::Request) {
     if envelope.method == "POST" && envelope.path == "/system/restore" {
         return restore_upload(app, request, envelope);
     }
+    if envelope.method == "POST" && envelope.path == "/prayer/ezan" {
+        return ezan_upload(app, request, envelope);
+    }
     if envelope.method == "GET" && envelope.path == "/cameras/clip" {
         return camera_clip(app, request, &envelope);
     }
@@ -382,6 +432,8 @@ fn main() {
             "/run/dede-camera/status.json",
         )),
         camera_root: PathBuf::from(setting("DEDE_CAMERA_ROOT", "/srv/dede-tv/cameras")),
+        prayer_config: PathBuf::from(setting("DEDE_PRAYER_CONFIG", "/etc/dede-tv/prayer.json")),
+        prayer_dir: PathBuf::from(setting("DEDE_PRAYER_DIR", "/srv/dede-tv/prayer")),
     })));
     let server = match tiny_http::Server::http(&listen) {
         Ok(server) => Arc::new(server),

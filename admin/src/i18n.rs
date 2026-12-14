@@ -176,6 +176,32 @@ pub enum Text {
     StatsAll,
     StatsUnit,
     StatsDownload,
+    PrayerTitle,
+    PrayerIntro,
+    PrayerPlace,
+    PrayerNoPlace,
+    PrayerPlaceNumber,
+    PrayerUntil,
+    PrayerNoTimes,
+    PrayerId,
+    PrayerIdHint,
+    PrayerEzanAt,
+    PrayerChoose,
+    PrayerCountry,
+    PrayerState,
+    PrayerDistrict,
+    PrayerNext,
+    PrayerTake,
+    PrayerListMissing,
+    PrayerFile,
+    PrayerEzanStored,
+    PrayerEzanMissing,
+    PrayerUpload,
+    PrayerTest,
+    PrayerTestPlayed,
+    PrayerEzanSaved,
+    PrayerEzanBad,
+    PrayerPlaceInvalid,
     CamTitle,
     CamIntro,
     CamDeleteHint,
@@ -1668,6 +1694,110 @@ pub fn t(lang: Lang, text: Text) -> &'static str {
         (Lang::De, AudioTestPlayed) => "Der Testton ist gleich zu hören.",
         (Lang::Tr, AudioTestPlayed) => "Test sesi birazdan duyulacak.",
         (Lang::En, AudioTestPlayed) => "The test tone will be heard in a moment.",
+
+        (Lang::De, PrayerTitle) => "Gebetszeiten",
+        (Lang::Tr, PrayerTitle) => "Namaz vakitleri",
+        (Lang::En, PrayerTitle) => "Prayer times",
+
+        (Lang::De, PrayerIntro) => "Der Fernseher zeigt oben rechts Uhrzeit, Datum und die aktuelle Gebetszeit. Zu den gewählten Gebeten hält er den Sender an, spielt den Ezan und schaltet danach zurück. Die Zeiten kommen von Diyanet (ezanvakti.emushaf.net) und werden für einen Monat gespeichert, falls das Internet fehlt.",
+        (Lang::Tr, PrayerIntro) => "Televizyon sağ üstte saati, tarihi ve şu anki namaz vaktini gösterir. Seçilen vakitlerde kanalı durdurur, ezanı okur ve ardından kanala geri döner. Vakitler Diyanet'ten (ezanvakti.emushaf.net) alınır ve internet olmasa da bir ay saklanır.",
+        (Lang::En, PrayerIntro) => "The TV shows the time, date and current prayer time top right. At the chosen prayers it stops the channel, plays the Ezan and then goes back. The times come from Diyanet (ezanvakti.emushaf.net) and are kept for a month in case the internet is gone.",
+
+        (Lang::De, PrayerPlace) => "Ort",
+        (Lang::Tr, PrayerPlace) => "Konum",
+        (Lang::En, PrayerPlace) => "Place",
+
+        (Lang::De, PrayerNoPlace) => "Noch kein Ort gewählt.",
+        (Lang::Tr, PrayerNoPlace) => "Henüz konum seçilmedi.",
+        (Lang::En, PrayerNoPlace) => "No place chosen yet.",
+
+        (Lang::De, PrayerPlaceNumber) => "Ort Nr.",
+        (Lang::Tr, PrayerPlaceNumber) => "Konum no.",
+        (Lang::En, PrayerPlaceNumber) => "Place no.",
+
+        (Lang::De, PrayerUntil) => "Zeiten gespeichert bis",
+        (Lang::Tr, PrayerUntil) => "Vakitler kayıtlı:",
+        (Lang::En, PrayerUntil) => "Times stored until",
+
+        (Lang::De, PrayerNoTimes) => "Noch keine Zeiten – der Fernseher holt sie gleich (Internet nötig). Stimmt die Orts-ID?",
+        (Lang::Tr, PrayerNoTimes) => "Henüz vakit yok – televizyon birazdan alacak (internet gerekli). Konum numarası doğru mu?",
+        (Lang::En, PrayerNoTimes) => "No times yet – the TV fetches them shortly (needs internet). Is the place id right?",
+
+        (Lang::De, PrayerId) => "Orts-ID (Diyanet)",
+        (Lang::Tr, PrayerId) => "Konum numarası (Diyanet)",
+        (Lang::En, PrayerId) => "Place id (Diyanet)",
+
+        (Lang::De, PrayerIdHint) => "Zum Beispiel 11007 für Duisburg. Oder unten Land, Bundesland und Ort wählen. Leer lassen schaltet die Gebetszeiten ab.",
+        (Lang::Tr, PrayerIdHint) => "Örneğin Duisburg için 11007. Ya da aşağıdan ülke, eyalet ve yeri seçin. Boş bırakılırsa namaz vakitleri kapanır.",
+        (Lang::En, PrayerIdHint) => "For example 11007 for Duisburg. Or choose country, state and place below. Leave empty to switch prayer times off.",
+
+        (Lang::De, PrayerEzanAt) => "Ezan bei",
+        (Lang::Tr, PrayerEzanAt) => "Ezan okunacak vakitler",
+        (Lang::En, PrayerEzanAt) => "Ezan at",
+
+        (Lang::De, PrayerChoose) => "Ort auswählen",
+        (Lang::Tr, PrayerChoose) => "Konum seç",
+        (Lang::En, PrayerChoose) => "Choose a place",
+
+        (Lang::De, PrayerCountry) => "Land",
+        (Lang::Tr, PrayerCountry) => "Ülke",
+        (Lang::En, PrayerCountry) => "Country",
+
+        (Lang::De, PrayerState) => "Bundesland / Provinz",
+        (Lang::Tr, PrayerState) => "Eyalet / il",
+        (Lang::En, PrayerState) => "State / province",
+
+        (Lang::De, PrayerDistrict) => "Ort",
+        (Lang::Tr, PrayerDistrict) => "Yer",
+        (Lang::En, PrayerDistrict) => "Place",
+
+        (Lang::De, PrayerNext) => "Weiter",
+        (Lang::Tr, PrayerNext) => "Devam",
+        (Lang::En, PrayerNext) => "Next",
+
+        (Lang::De, PrayerTake) => "Diesen Ort übernehmen",
+        (Lang::Tr, PrayerTake) => "Bu konumu kullan",
+        (Lang::En, PrayerTake) => "Use this place",
+
+        (Lang::De, PrayerListMissing) => "Die Liste kommt gerade nicht (Internet?). Bitte die Seite gleich neu laden.",
+        (Lang::Tr, PrayerListMissing) => "Liste şu an gelmiyor (internet?). Lütfen sayfayı birazdan yenileyin.",
+        (Lang::En, PrayerListMissing) => "The list is not coming right now (internet?). Please reload the page shortly.",
+
+        (Lang::De, PrayerFile) => "Ezan-Datei",
+        (Lang::Tr, PrayerFile) => "Ezan dosyası",
+        (Lang::En, PrayerFile) => "Ezan file",
+
+        (Lang::De, PrayerEzanStored) => "Gespeichert",
+        (Lang::Tr, PrayerEzanStored) => "Kayıtlı",
+        (Lang::En, PrayerEzanStored) => "Stored",
+
+        (Lang::De, PrayerEzanMissing) => "Noch keine Datei – ohne sie gibt es keinen Ezan.",
+        (Lang::Tr, PrayerEzanMissing) => "Henüz dosya yok – dosya olmadan ezan okunmaz.",
+        (Lang::En, PrayerEzanMissing) => "No file yet – without it there is no Ezan.",
+
+        (Lang::De, PrayerUpload) => "MP3 hochladen",
+        (Lang::Tr, PrayerUpload) => "MP3 yükle",
+        (Lang::En, PrayerUpload) => "Upload MP3",
+
+        (Lang::De, PrayerTest) => "Auf dem Fernseher probehören",
+        (Lang::Tr, PrayerTest) => "Televizyonda dinle",
+        (Lang::En, PrayerTest) => "Play on the TV",
+
+        (Lang::De, PrayerTestPlayed) => "Der Ezan läuft gleich auf dem Fernseher.",
+        (Lang::Tr, PrayerTestPlayed) => "Ezan birazdan televizyonda okunacak.",
+        (Lang::En, PrayerTestPlayed) => "The Ezan plays on the TV in a moment.",
+
+        (Lang::De, PrayerEzanSaved) => "Ezan-Datei gespeichert.",
+        (Lang::Tr, PrayerEzanSaved) => "Ezan dosyası kaydedildi.",
+        (Lang::En, PrayerEzanSaved) => "Ezan file saved.",
+
+        (Lang::De, PrayerEzanBad) => "Das war keine MP3-Datei oder sie ist größer als 20 MB.",
+        (Lang::Tr, PrayerEzanBad) => "Bu bir MP3 dosyası değil ya da 20 MB'tan büyük.",
+        (Lang::En, PrayerEzanBad) => "That was not an MP3 file or it is larger than 20 MB.",
+
+        (Lang::De, PrayerPlaceInvalid) => "Die Orts-ID besteht nur aus Ziffern (höchstens 6).",
+        (Lang::Tr, PrayerPlaceInvalid) => "Konum numarası yalnızca rakamlardan oluşur (en fazla 6).",
+        (Lang::En, PrayerPlaceInvalid) => "The place id has digits only (at most 6).",
 
         (Lang::De, CamTitle) => "Kameras",
         (Lang::Tr, CamTitle) => "Kameralar",
