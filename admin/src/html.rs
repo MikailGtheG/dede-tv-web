@@ -335,6 +335,51 @@ pub fn lineup(
     page(lang, Text::LineupTitle, &logout_form(lang, csrf), &body)
 }
 
+/// Viewing time per channel (hours:minutes) over three windows and in all.
+pub fn stats(lang: Lang, csrf: &str, rows: &[crate::stats::Row]) -> String {
+    let mut table = String::new();
+    for row in rows {
+        let _ = write!(
+            table,
+            "<tr><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>",
+            escape(&row.name),
+            crate::stats::hours(row.seconds[0]),
+            crate::stats::hours(row.seconds[1]),
+            crate::stats::hours(row.seconds[2]),
+            crate::stats::hours(row.seconds[3]),
+        );
+    }
+    let content = if rows.is_empty() {
+        format!(
+            r#"<p class="empty">{}</p>"#,
+            escape(t(lang, Text::StatsEmpty))
+        )
+    } else {
+        format!(
+            r#"<table class="stats"><tr><th>{channel}</th><th>{day}</th><th>{week}</th><th>{month}</th><th>{all}</th></tr>{table}</table>
+<p class="hint">{unit}</p>
+<p><a class="row" href="/stats/viewing.csv" download>{download}</a></p>"#,
+            channel = escape(t(lang, Text::StatsChannel)),
+            day = escape(t(lang, Text::Stats24h)),
+            week = escape(t(lang, Text::Stats7d)),
+            month = escape(t(lang, Text::Stats30d)),
+            all = escape(t(lang, Text::StatsAll)),
+            unit = escape(t(lang, Text::StatsUnit)),
+            download = escape(t(lang, Text::StatsDownload)),
+        )
+    };
+    let body = format!(
+        r#"<p><a href="/">← {back}</a></p>
+<h1>{title}</h1>
+<p>{intro}</p>
+{content}"#,
+        back = escape(t(lang, Text::Back)),
+        title = escape(t(lang, Text::StatsTitle)),
+        intro = escape(t(lang, Text::StatsIntro)),
+    );
+    page(lang, Text::StatsTitle, &logout_form(lang, csrf), &body)
+}
+
 pub fn new_channel(
     lang: Lang,
     csrf: &str,
@@ -1699,12 +1744,13 @@ pub fn home(lang: Lang, csrf: &str, message: Option<Notice>) -> String {
         escape(t(lang, Text::LogOut))
     );
     let body = format!(
-        "<h1>{}</h1>\n{}<p>{}</p>\n<nav class=\"rows\"><a class=\"row\" href=\"/tv\">{}</a><a class=\"row\" href=\"/lineup\">{}</a><a class=\"row\" href=\"/channels\">{}</a><a class=\"row\" href=\"/iptv\">{}</a><a class=\"row\" href=\"/remote\">{}</a><a class=\"row\" href=\"/controls\">{}</a><a class=\"row\" href=\"/language\">{}</a><a class=\"row\" href=\"/updates\">{}</a><a class=\"row\" href=\"/system\">{}</a></nav>",
+        "<h1>{}</h1>\n{}<p>{}</p>\n<nav class=\"rows\"><a class=\"row\" href=\"/tv\">{}</a><a class=\"row\" href=\"/lineup\">{}</a><a class=\"row\" href=\"/stats\">{}</a><a class=\"row\" href=\"/channels\">{}</a><a class=\"row\" href=\"/iptv\">{}</a><a class=\"row\" href=\"/remote\">{}</a><a class=\"row\" href=\"/controls\">{}</a><a class=\"row\" href=\"/language\">{}</a><a class=\"row\" href=\"/updates\">{}</a><a class=\"row\" href=\"/system\">{}</a></nav>",
         escape(t(lang, Text::HomeTitle)),
         notice(lang, message),
         escape(t(lang, Text::HomeIntro)),
         escape(t(lang, Text::TvTitle)),
         escape(t(lang, Text::LineupTitle)),
+        escape(t(lang, Text::StatsTitle)),
         escape(t(lang, Text::ChannelsTitle)),
         escape(t(lang, Text::IptvTitle)),
         escape(t(lang, Text::RemoteTitle)),

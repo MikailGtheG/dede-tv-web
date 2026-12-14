@@ -13,5 +13,6 @@ pub mod ipv6;
 pub mod lineup;
 pub mod media;
 pub mod remote;
+pub mod stats;
 pub mod tv;
 pub mod update;
