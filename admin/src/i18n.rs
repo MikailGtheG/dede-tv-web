@@ -200,6 +200,7 @@ pub enum Text {
     CamErrCamera,
     CamErrFetch,
     CamErrUpload,
+    CamErrDelete,
     CamFull,
     CamRecordings,
     CamNoRecordings,
@@ -1676,9 +1677,9 @@ pub fn t(lang: Lang, text: Text) -> &'static str {
         (Lang::Tr, CamIntro) => "Tapo kameraların (C210, C220) hafıza kartındaki kayıtları, kamera üzerine yazmadan önce Nextcloud'unuza yedekler. Kartın %15'inden azı boş kaldığında televizyon en eski kayıtları alır. Her kamera için en fazla kart boyutunun %15'ini tutar ve tampon dolduğunda, kartta yeniden %30 boş yer olduğunda ya da bir kayıt bir günlük olduğunda yükler.",
         (Lang::En, CamIntro) => "Backs up the Tapo cameras' (C210, C220) SD-card recordings to your Nextcloud before the camera overwrites them. Once less than 15 % of the card is free, the TV fetches the oldest recordings. It buffers at most 15 % of the card's size per camera and uploads when the buffer is full, the card has 30 % free again or a recording is a day old.",
 
-        (Lang::De, CamDeleteHint) => "Auf der Kamera gelöscht wird nichts; sie überschreibt die ältesten Aufnahmen wie gewohnt selbst.",
-        (Lang::Tr, CamDeleteHint) => "Kamerada hiçbir şey silinmez; kamera en eski kayıtların üzerine her zamanki gibi kendisi yazar.",
-        (Lang::En, CamDeleteHint) => "Nothing is deleted on the camera; it overwrites its oldest recordings itself as usual.",
+        (Lang::De, CamDeleteHint) => "Erst wenn eine Aufnahme sicher in der Nextcloud liegt, löscht der Fernseher sie auf der Kamera – sofern die Kamera das kann (C210 ab Firmware 1.4.1, C220 ab 1.3.1). Sonst überschreibt die Kamera ihre ältesten Aufnahmen wie gewohnt selbst.",
+        (Lang::Tr, CamDeleteHint) => "Bir kayıt Nextcloud'a güvenle yüklendikten sonra televizyon onu kamerada siler – kamera bunu destekliyorsa (C210 yazılım 1.4.1, C220 1.3.1 ve sonrası). Aksi halde kamera en eski kayıtların üzerine her zamanki gibi kendisi yazar.",
+        (Lang::En, CamDeleteHint) => "Once a recording is safely in Nextcloud, the TV deletes it on the camera if the camera supports that (C210 from firmware 1.4.1, C220 from 1.3.1). Otherwise the camera overwrites its oldest recordings itself as usual.",
 
         (Lang::De, CamEnabled) => "Kameramodul einschalten",
         (Lang::Tr, CamEnabled) => "Kamera modülünü aç",
@@ -1763,6 +1764,9 @@ pub fn t(lang: Lang, text: Text) -> &'static str {
         (Lang::De, CamErrUpload) => "Hochladen zur Nextcloud gescheitert",
         (Lang::Tr, CamErrUpload) => "Nextcloud'a yükleme başarısız",
         (Lang::En, CamErrUpload) => "Upload to Nextcloud failed",
+        (Lang::De, CamErrDelete) => "Löschen auf der Kamera gescheitert, nächster Versuch in fünf Minuten",
+        (Lang::Tr, CamErrDelete) => "Kamerada silme başarısız, beş dakika sonra yeniden denenecek",
+        (Lang::En, CamErrDelete) => "Deleting on the camera failed, next try in five minutes",
 
         (Lang::De, CamFull) => "Puffer voll",
         (Lang::Tr, CamFull) => "Tampon dolu",

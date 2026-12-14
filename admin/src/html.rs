@@ -415,6 +415,7 @@ pub fn cameras(
                     Some("sd") => Some(Text::CamErrSd),
                     Some("fetch") => Some(Text::CamErrFetch),
                     Some("upload") => Some(Text::CamErrUpload),
+                    Some("delete") => Some(Text::CamErrDelete),
                     Some(_) => Some(Text::CamErrCamera),
                     None => None,
                 };
