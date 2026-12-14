@@ -6,6 +6,7 @@ use crate::auth::{
     SetupCode, Throttle,
 };
 use crate::backup;
+use crate::cameras;
 use crate::channels::{self, Channel};
 use crate::controls;
 use crate::html::{self, Notice};
@@ -70,6 +71,11 @@ pub struct Config {
     pub stats_dir: PathBuf,
     /// Progress of the film optimiser.
     pub media_status: PathBuf,
+    /// Camera module settings without passwords (dede-admin-apply).
+    pub camera_public: PathBuf,
+    /// The camera service's report and its recordings.
+    pub camera_status: PathBuf,
+    pub camera_root: PathBuf,
 }
 
 pub struct Request {
@@ -455,6 +461,17 @@ impl App {
         media::space(&self.config.media_root)
     }
 
+    /// The recording a download link names, for a signed-in session.
+    pub fn camera_clip(&self, cookie: Option<&str>, query: &str) -> Option<PathBuf> {
+        self.session_csrf(cookie)?;
+        cameras::clip_path(
+            &self.config.camera_root,
+            &query_value(query, "camera")?,
+            &query_value(query, "name")?,
+            query_value(query, "relay").as_deref() == Some("1"),
+        )
+    }
+
     pub fn live_socket(&self) -> PathBuf {
         self.config.live_socket.clone()
     }
@@ -483,6 +500,24 @@ impl App {
                     .map_or(0, |d| d.as_secs());
                 let rows = stats::summary(&stats::read(&self.config.stats_dir), now);
                 Response::html(200, html::stats(lang, csrf, &rows))
+            }
+            ["cameras"] => {
+                let settings = cameras::read_settings(&self.config.camera_public);
+                let status = cameras::read_status(&self.config.camera_status);
+                let clips: Vec<_> = settings
+                    .cameras
+                    .iter()
+                    .map(|c| {
+                        (
+                            c.name.clone(),
+                            cameras::clips(&self.config.camera_root, &c.name),
+                        )
+                    })
+                    .collect();
+                Response::html(
+                    200,
+                    html::cameras(lang, csrf, &settings, status.as_ref(), &clips, notice),
+                )
             }
             ["stats", "viewing.csv"] => Response {
                 status: 200,
@@ -788,6 +823,51 @@ impl App {
                 Response::redirect(&format!("{back}?n=save-failed"))
             }
         }
+    }
+
+    /// Rows with an empty name are dropped; the root helper checks again.
+    fn cameras_post(&self, request: &Request, form: &[(String, String)]) -> Response {
+        let url = field(form, "nc_url").trim();
+        let mut rows = Vec::new();
+        for i in 0..cameras::MAX_CAMERAS {
+            let name = field(form, &format!("cam_name_{i}")).trim();
+            if name.is_empty() {
+                continue;
+            }
+            let host = field(form, &format!("cam_host_{i}")).trim();
+            rows.push([name, host, field(form, &format!("cam_password_{i}"))]);
+        }
+        let names_ok = rows.iter().enumerate().all(|(i, [name, host, _])| {
+            name.chars().count() <= 40
+                && !host.is_empty()
+                && host.len() <= 253
+                && host
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || ".-:[]".contains(c))
+                && rows[..i].iter().all(|other| other[0] != *name)
+        });
+        if !names_ok
+            || !(url.is_empty() || url.starts_with("https://") && apply::plausible_url(url))
+        {
+            return Response::redirect("/cameras?n=cam-invalid");
+        }
+        let nextcloud = [
+            url,
+            field(form, "nc_user").trim(),
+            field(form, "nc_password"),
+            field(form, "nc_folder").trim(),
+        ];
+        self.queued(
+            apply::submit_cameras(
+                &self.config.state_dir,
+                field(form, "enabled") == "1",
+                nextcloud,
+                &rows,
+            ),
+            "/cameras",
+            request,
+            "camera settings",
+        )
     }
 
     fn lineup_post(
@@ -1133,6 +1213,35 @@ impl App {
         }
         if parts.as_slice() == ["lineup"] {
             return self.lineup_post(request, lang, csrf, form);
+        }
+        if parts.as_slice() == ["cameras"] {
+            return self.cameras_post(request, form);
+        }
+        if parts.as_slice() == ["cameras", "fetch"] {
+            let settings = cameras::read_settings(&self.config.camera_public);
+            let camera = field(form, "camera");
+            let minutes = field(form, "minutes").parse::<u32>().unwrap_or(0);
+            let start = cameras::relay_start(field(form, "date"), field(form, "time"));
+            let (Some(start), true, true) = (
+                start,
+                (1..=cameras::MAX_MINUTES).contains(&minutes),
+                settings.enabled && settings.cameras.iter().any(|c| c.name == camera),
+            ) else {
+                return Response::redirect("/cameras?n=fetch-invalid");
+            };
+            return match cameras::request_relay(&self.config.camera_root, camera, &start, minutes) {
+                Ok(()) => {
+                    eprintln!(
+                        "dede-tv-admin: camera recording asked for from {}",
+                        request.remote
+                    );
+                    Response::redirect("/cameras?n=fetch-queued")
+                }
+                Err(e) => {
+                    eprintln!("dede-tv-admin: cannot ask for the recording: {e}");
+                    Response::redirect("/cameras?n=save-failed")
+                }
+            };
         }
         if parts.as_slice() == ["iptv"] {
             let (m3u, epg) = (field(form, "m3u_url").trim(), field(form, "epg_url").trim());
@@ -1510,6 +1619,9 @@ fn notice_from_query(query: &str) -> Option<Notice> {
         "restore-needs-install" => Some(Notice::Error(Text::RestoreNeedsInstall)),
         "dev-key-gone" => Some(Notice::Error(Text::DevKeyGone)),
         "audio-test" => Some(Notice::Ok(Text::AudioTestPlayed)),
+        "cam-invalid" => Some(Notice::Error(Text::CamInvalid)),
+        "fetch-invalid" => Some(Notice::Error(Text::CamFetchInvalid)),
+        "fetch-queued" => Some(Notice::Ok(Text::CamFetchQueued)),
         _ => None,
     }
 }
@@ -1672,6 +1784,9 @@ mod tests {
             lineup_dir: dir.join("lineup"),
             stats_dir: dir.join("stats"),
             media_status: dir.join("media-status.json"),
+            camera_public: dir.join("cameras-public.json"),
+            camera_status: dir.join("camera-status.json"),
+            camera_root: dir.join("cameras"),
         });
         Fixture { app, dir }
     }
@@ -2568,6 +2683,103 @@ mod tests {
             .contains("attachment"));
         assert!(text(&csv).contains("iptv:trt1,TRT 1"));
         assert_ne!(get(&mut f.app, "/stats/viewing.csv", None).status, 200);
+    }
+
+    #[test]
+    fn camera_page_saves_settings_fetches_and_serves_recordings() {
+        let mut f = fixture();
+        let (cookie, csrf) = signed_in(&mut f);
+        let page = text(&get(&mut f.app, "/cameras", Some(&cookie)));
+        assert!(page.contains("Noch kein Bericht") && !page.contains("/cameras/fetch"));
+        let bad = post(
+            &mut f.app,
+            "/cameras",
+            &cookie,
+            &format!("csrf={csrf}&nc_url=http%3A%2F%2Fnc&cam_name_0=Hof&cam_host_0=10.0.0.5"),
+        );
+        assert!(header(&bad, "Location").unwrap().ends_with("n=cam-invalid"));
+        let saved = post(
+            &mut f.app,
+            "/cameras",
+            &cookie,
+            &format!(
+                "csrf={csrf}&enabled=1&nc_url=https%3A%2F%2Fnc.example&nc_user=opa&nc_password=geheim\
+                 &nc_folder=Kameras&cam_name_0=Hof&cam_host_0=192.168.1.20&cam_password_0=pw\
+                 &cam_name_1=&cam_host_1=x"
+            ),
+        );
+        assert!(header(&saved, "Location")
+            .unwrap()
+            .ends_with("?back=/cameras"));
+        let request = pending_request(&f);
+        assert_eq!(request["kind"], "cameras");
+        assert_eq!(request["enabled"], true);
+        assert_eq!(request["nextcloud"]["password"], "geheim");
+        assert_eq!(
+            request["cameras"],
+            serde_json::json!([{"name": "Hof", "host": "192.168.1.20", "password": "pw"}])
+        );
+
+        fs::write(
+            f.dir.join("cameras-public.json"),
+            r#"{"enabled": true, "nextcloud": {"url": "https://nc.example", "user": "opa",
+                "folder": "Kameras", "password_set": true},
+                "cameras": [{"name": "Hof", "host": "192.168.1.20", "password_set": true}]}"#,
+        )
+        .unwrap();
+        fs::write(
+            f.dir.join("camera-status.json"),
+            r#"{"at": 1, "utc_offset": 3600, "cameras": [{"name": "Hof", "capacity": 1000000000,
+                "free": 100000000, "buffered": 0, "limit": 150000000, "unsent": 0}]}"#,
+        )
+        .unwrap();
+        fs::create_dir_all(f.dir.join("cameras/Hof")).unwrap();
+        fs::create_dir_all(f.dir.join("cameras/requests")).unwrap();
+        fs::write(f.dir.join("cameras/Hof/20251206-060000Z-66s.mp4"), "mp4").unwrap();
+        let page = text(&get(&mut f.app, "/cameras", Some(&cookie)));
+        assert!(page.contains("Karte frei: 10 %") && page.contains("06.12.2025 07:00 · 2 min"));
+        assert!(page.contains("/cameras/fetch") && !page.contains("geheim"));
+        let clip = "camera=Hof&name=20251206-060000Z-66s.mp4";
+        assert!(f.app.camera_clip(Some(&cookie), clip).is_some());
+        assert!(f.app.camera_clip(None, clip).is_none());
+        assert!(f
+            .app
+            .camera_clip(
+                Some(&cookie),
+                "camera=Hof&name=..%2F..%2Fcameras-public.json"
+            )
+            .is_none());
+
+        let fetch = |f: &mut Fixture, body: &str| {
+            let reply = post(
+                &mut f.app,
+                "/cameras/fetch",
+                &cookie,
+                &format!("csrf={csrf}&{body}"),
+            );
+            header(&reply, "Location").unwrap().to_string()
+        };
+        assert!(fetch(
+            &mut f,
+            "camera=Hof&date=2026-12-10&time=07%3A05&minutes=500"
+        )
+        .ends_with("n=fetch-invalid"));
+        assert!(
+            fetch(&mut f, "camera=Tor&date=2026-12-10&time=07%3A05&minutes=5")
+                .ends_with("n=fetch-invalid")
+        );
+        assert!(
+            fetch(&mut f, "camera=Hof&date=2026-12-10&time=07%3A05&minutes=5")
+                .ends_with("n=fetch-queued")
+        );
+        let asked = fs::read_dir(f.dir.join("cameras/requests"))
+            .unwrap()
+            .flatten()
+            .next()
+            .unwrap();
+        let asked: serde_json::Value =
+            serde_json::from_slice(&fs::read(asked.path()).unwrap()).unwrap();
+        assert_eq!(asked["local"], "2026-12-10T07:05");
     }
 
     #[test]
