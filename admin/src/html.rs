@@ -243,8 +243,9 @@ pub fn lineup(
             )
         } else if dead.contains(&entry.key) {
             format!(
-                r#"<span class="size dead">{}</span><button class="link" type="submit" name="release" value="{i}">{}</button>"#,
+                r#"<span class="size dead">{}</span><button class="link" type="submit" name="release" value="{}" data-index="{i}">{}</button>"#,
                 escape(t(lang, Text::LineupDead)),
+                escape(&entry.key),
                 escape(t(lang, Text::LineupRelease))
             )
         } else {

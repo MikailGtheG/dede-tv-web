@@ -971,7 +971,8 @@ impl App {
         };
         let release = field(form, "release");
         if !release.is_empty() {
-            let Some(entry) = release.parse::<usize>().ok().and_then(|i| list.get(i)) else {
+            // A playlist refresh can move rows while the form is open.
+            let Some(entry) = list.iter().find(|e| e.key == release && !e.own) else {
                 return Response::html(400, html::rejected(lang));
             };
             return self.queued(
@@ -2954,6 +2955,7 @@ mod tests {
         fs::write(f.dir.join("lineup/dead.json"), r#"{"iptv:trt1": 1}"#).unwrap();
         let page = text(&get(&mut f.app, "/lineup", Some(&cookie)));
         assert!(page.contains("Kanal &lt;7&gt;") && page.contains("gestört"));
+        assert!(page.contains(r#"name="release" value="iptv:trt1""#));
         assert!(page.contains(r#"name="blocked" value="1""#));
         // Moving only changes the draft; nothing is sent to the TV yet.
         let moved = text(&post(
@@ -2989,11 +2991,17 @@ mod tests {
         );
         assert_eq!(request["blocked"], serde_json::json!(["iptv:k7"]));
         fs::remove_dir_all(f.dir.join("state/requests")).unwrap();
+        // Same length, different order since the GET.
+        fs::write(
+            f.dir.join("lineup/channels.json"),
+            r#"{"channels":[{"key":"iptv:k7"},{"key":"iptv:trt1"},{"key":"own:Film"}]}"#,
+        )
+        .unwrap();
         post(
             &mut f.app,
             "/lineup",
             &cookie,
-            &format!("csrf={csrf}&order=0%2C1%2C2&blocked=&release=0"),
+            &format!("csrf={csrf}&order=0%2C1%2C2&blocked=&release=iptv%3Atrt1"),
         );
         let request = pending_request(&f);
         assert_eq!(request["kind"], "dead-release");
