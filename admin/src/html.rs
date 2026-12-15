@@ -205,7 +205,9 @@ pub fn channels(
         notice = notice(lang, message),
         intro = escape(t(lang, Text::ChannelsIntro)),
         new = escape(t(lang, Text::NewChannel)),
-        media = media.map(|m| media_status(lang, m)).unwrap_or_default(),
+        media = media
+            .map(|m| media_status(lang, csrf, m))
+            .unwrap_or_default(),
     );
     page(lang, Text::ChannelsTitle, &logout_form(lang, csrf), &body)
 }
@@ -796,7 +798,7 @@ pub fn stats(lang: Lang, csrf: &str, rows: &[crate::stats::Row]) -> String {
 }
 
 /// Film optimiser: how far it is, what it does now.
-fn media_status(lang: Lang, m: &crate::optimize::Status) -> String {
+fn media_status(lang: Lang, csrf: &str, m: &crate::optimize::Status) -> String {
     let how = format!(
         "{} {}",
         if m.target == "hevc" { "H.265" } else { "H.264" },
@@ -840,6 +842,26 @@ fn media_status(lang: Lang, m: &crate::optimize::Status) -> String {
             m.failed,
             escape(t(lang, Text::MediaFailed))
         ));
+    }
+    if let Some(bytes) = m.saved_bytes {
+        lines.push(format!(
+            "<p>{} {} MiB</p>",
+            escape(t(lang, Text::MediaSaved)),
+            bytes / 1_048_576
+        ));
+        if m.pending {
+            lines.push(format!(
+                r#"<p role="status">{}</p>"#,
+                escape(t(lang, Text::MediaPending))
+            ));
+        } else {
+            lines.push(format!(
+                r#"<form method="post" action="/channels/recompress">{}<label><input type="checkbox" name="confirm" value="yes" required> {}</label><button type="submit">{}</button></form>"#,
+                hidden("csrf", csrf),
+                escape(t(lang, Text::MediaWarning)),
+                escape(t(lang, Text::MediaCompress))
+            ));
+        }
     }
     format!(
         "<h2>{}</h2>\n{}",

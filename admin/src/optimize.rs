@@ -16,7 +16,11 @@ pub struct Status {
     /// Film being worked on and its progress (0..1).
     pub current: Option<(String, f64)>,
     pub paused: bool,
+    pub saved_bytes: Option<u64>,
+    pub pending: bool,
 }
+
+pub const REQUEST: &str = ".dede-recompress";
 
 pub fn read(path: &Path) -> Option<Status> {
     if fs::metadata(path).ok()?.len() > 256 * 1024 {
@@ -39,6 +43,8 @@ pub fn read(path: &Path) -> Option<Status> {
         films: v["films"].as_u64().unwrap_or(0),
         ready: v["ready"].as_u64().unwrap_or(0),
         failed: v["failed"].as_array().map_or(0, Vec::len),
+        saved_bytes: v["legacy_saved_bytes"].as_u64(),
+        pending: false,
         current,
         paused: v["paused"].as_bool().unwrap_or(false),
     })
