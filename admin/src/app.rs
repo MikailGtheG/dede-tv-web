@@ -605,7 +605,13 @@ impl App {
                             csrf,
                             &list,
                             &films,
-                            optimize::read(&self.config.media_status).as_ref(),
+                            optimize::read(&self.config.media_status)
+                                .map(|mut status| {
+                                    status.pending =
+                                        self.config.media_root.join(optimize::REQUEST).exists();
+                                    status
+                                })
+                                .as_ref(),
                             notice,
                         ),
                     )
@@ -1012,6 +1018,28 @@ impl App {
         form: &[(String, String)],
     ) -> Response {
         let parts: Vec<&str> = request.path.trim_matches('/').split('/').collect();
+        if parts == ["channels", "recompress"] {
+            if field(form, "confirm") != "yes"
+                || optimize::read(&self.config.media_status)
+                    .and_then(|s| s.saved_bytes)
+                    .is_none()
+            {
+                return Response::html(
+                    400,
+                    html::home(lang, csrf, Some(Notice::Error(Text::ConfigUnreadable))),
+                );
+            }
+            let request = self.config.media_root.join(optimize::REQUEST);
+            if let Err(e) = fs::File::create_new(request) {
+                if e.kind() != std::io::ErrorKind::AlreadyExists {
+                    return Response::html(
+                        500,
+                        html::home(lang, csrf, Some(Notice::Error(Text::ConfigUnreadable))),
+                    );
+                }
+            }
+            return Response::redirect("/channels");
+        }
         if let ["apply", id, "forget"] = parts.as_slice() {
             if let Err(e) = apply::forget_peer(&self.config.state_dir, id) {
                 eprintln!("dede-tv-admin: cannot clear device access: {e}");
@@ -2719,6 +2747,37 @@ mod tests {
             text(&get(&mut f.app, "/language", Some(&cookie))).contains(r#"value="tr" checked"#)
         );
         assert!(text(&get(&mut f.app, "/", Some(&cookie))).contains("Yönetim"));
+    }
+
+    #[test]
+    fn legacy_compression_requires_csrf_confirmation_and_new_service() {
+        let mut f = fixture();
+        let (cookie, csrf) = signed_in(&mut f);
+        let path = "/channels/recompress";
+        let body = format!("csrf={csrf}&confirm=yes");
+        let marker = f.dir.join("media/.dede-recompress");
+        assert_eq!(post(&mut f.app, path, &cookie, &body).status, 400);
+        fs::write(
+            f.dir.join("media-status.json"),
+            r#"{"target":"hevc","legacy_saved_bytes":3145728}"#,
+        )
+        .unwrap();
+        assert_eq!(post(&mut f.app, path, &cookie, "confirm=yes").status, 403);
+        assert_eq!(
+            post(&mut f.app, path, &cookie, &format!("csrf={csrf}")).status,
+            400
+        );
+        assert!(!marker.exists());
+        let page = text(&get(&mut f.app, "/channels", Some(&cookie)));
+        assert!(page.contains("Bestehende Filme komprimieren") && page.contains("3 MiB"));
+        for _ in 0..2 {
+            let reply = post(&mut f.app, path, &cookie, &body);
+            assert_eq!(header(&reply, "Location").unwrap(), "/channels");
+            assert!(marker.is_file());
+        }
+        let page = text(&get(&mut f.app, "/channels", Some(&cookie)));
+        assert!(!page.contains(path));
+        assert!(page.contains("Auftrag"));
     }
 
     #[test]
