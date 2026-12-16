@@ -191,7 +191,10 @@ pub fn channels(
         ));
     }
     if rows.is_empty() {
-        rows = format!("<p>{}</p>", escape(t(lang, Text::NoChannels)));
+        rows = format!(
+            r#"<p class="empty">{}</p>"#,
+            escape(t(lang, Text::NoChannels))
+        );
     }
     let body = format!(
         r#"<p><a href="/">← {back}</a></p>
@@ -838,9 +841,8 @@ fn media_status(lang: Lang, csrf: &str, m: &crate::optimize::Status) -> String {
     }
     if m.failed > 0 {
         lines.push(format!(
-            r#"<p class="hint">{} {}</p>"#,
-            m.failed,
-            escape(t(lang, Text::MediaFailed))
+            r#"<p class="hint">{}</p>"#,
+            escape(&t(lang, Text::MediaFailed).replace("{n}", &m.failed.to_string()))
         ));
     }
     if let Some(bytes) = m.saved_bytes {
@@ -856,7 +858,7 @@ fn media_status(lang: Lang, csrf: &str, m: &crate::optimize::Status) -> String {
             ));
         } else {
             lines.push(format!(
-                r#"<form method="post" action="/channels/recompress">{}<label><input type="checkbox" name="confirm" value="yes" required> {}</label><button type="submit">{}</button></form>"#,
+                r#"<form method="post" action="/channels/recompress">{}<label class="choice"><input type="checkbox" name="confirm" value="yes" required> {}</label><button type="submit">{}</button></form>"#,
                 hidden("csrf", csrf),
                 escape(t(lang, Text::MediaWarning)),
                 escape(t(lang, Text::MediaCompress))
