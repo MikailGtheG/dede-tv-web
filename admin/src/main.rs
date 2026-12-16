@@ -388,6 +388,7 @@ fn main() {
         state_dir: PathBuf::from(setting("DEDE_ADMIN_STATE", "/var/lib/dede-tv-admin")),
         runtime_dir: PathBuf::from(setting("DEDE_ADMIN_RUNTIME", "/run/dede-tv-admin")),
         ui_config: PathBuf::from(setting("DEDE_UI_CONFIG", "/etc/dede-tv/ui.conf")),
+        timezone_config: PathBuf::from(setting("DEDE_TIMEZONE_CONFIG", "/etc/dede-tv/timezone")),
         channels_config: PathBuf::from(setting(
             "DEDE_CHANNELS_CONFIG",
             "/etc/dede-tv/virtual-channels.conf",

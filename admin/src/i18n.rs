@@ -113,6 +113,9 @@ pub enum Text {
     FolderFailed,
     LanguageTitle,
     LanguageIntro,
+    TimezoneTitle,
+    TimezoneIntro,
+    TimezoneNow,
     IptvTitle,
     IptvIntro,
     IptvCurrent,
@@ -679,9 +682,21 @@ pub fn t(lang: Lang, text: Text) -> &'static str {
         (Lang::Tr, FolderFailed) => "Kanal klasörü oluşturulamadı.",
         (Lang::En, FolderFailed) => "The channel folder could not be created.",
 
-        (Lang::De, LanguageTitle) => "Sprache",
-        (Lang::Tr, LanguageTitle) => "Dil",
-        (Lang::En, LanguageTitle) => "Language",
+        (Lang::De, LanguageTitle) => "Sprache und Uhrzeit",
+        (Lang::Tr, LanguageTitle) => "Dil ve saat",
+        (Lang::En, LanguageTitle) => "Language and time",
+
+        (Lang::De, TimezoneTitle) => "Zeitzone",
+        (Lang::Tr, TimezoneTitle) => "Saat dilimi",
+        (Lang::En, TimezoneTitle) => "Time zone",
+
+        (Lang::De, TimezoneIntro) => "Uhr und Gebetszeiten des Fernsehers richten sich danach. Der Fernseher startet dafür kurz neu.",
+        (Lang::Tr, TimezoneIntro) => "Televizyonun saati ve namaz vakitleri buna göre ayarlanır. Televizyon bunun için kısa süre yeniden başlar.",
+        (Lang::En, TimezoneIntro) => "The TV's clock and prayer times follow it. The TV restarts briefly for it.",
+
+        (Lang::De, TimezoneNow) => "Uhrzeit am Fernseher:",
+        (Lang::Tr, TimezoneNow) => "Televizyondaki saat:",
+        (Lang::En, TimezoneNow) => "Time on the TV:",
 
         (Lang::De, LanguageIntro) => "Gilt für den Fernseher und diese Verwaltung. Der Fernseher startet dafür kurz neu.",
         (Lang::Tr, LanguageIntro) => "Televizyon ve bu yönetim paneli için geçerlidir. Televizyon bunun için kısa süre yeniden başlar.",

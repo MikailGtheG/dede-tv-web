@@ -1042,7 +1042,7 @@ pub fn channel(
     page(lang, Text::ChannelsTitle, &logout_form(lang, csrf), &body)
 }
 
-pub fn language(lang: Lang, csrf: &str) -> String {
+pub fn language(lang: Lang, csrf: &str, zone: &str, clock: &str) -> String {
     let mut options = String::new();
     for option in [Lang::De, Lang::Tr, Lang::En] {
         options.push_str(&format!(
@@ -1060,12 +1060,34 @@ pub fn language(lang: Lang, csrf: &str) -> String {
 {token}
 {options}
 <button type="submit">{save}</button>
+</form>
+<h2>{zone_title}</h2>
+<p>{zone_intro}</p>
+<p>{now} <strong>{clock}</strong></p>
+<form method="post" action="/timezone">
+{token}
+<label for="zone">{zone_title}</label>
+<select id="zone" name="zone">{zones}</select>
+<button type="submit">{save}</button>
 </form>"#,
         back = escape(t(lang, Text::Back)),
         title = escape(t(lang, Text::LanguageTitle)),
         intro = escape(t(lang, Text::LanguageIntro)),
         token = hidden("csrf", csrf),
         save = escape(t(lang, Text::Save)),
+        zone_title = escape(t(lang, Text::TimezoneTitle)),
+        zone_intro = escape(t(lang, Text::TimezoneIntro)),
+        now = escape(t(lang, Text::TimezoneNow)),
+        clock = escape(clock),
+        zones = crate::timezone::CHOICES
+            .iter()
+            .map(|(value, city)| format!(
+                r#"<option value="{value}"{selected}>{city} ({value})</option>"#,
+                value = escape(value),
+                selected = if *value == zone { " selected" } else { "" },
+                city = escape(city),
+            ))
+            .collect::<String>(),
     );
     page(lang, Text::LanguageTitle, &logout_form(lang, csrf), &body)
 }

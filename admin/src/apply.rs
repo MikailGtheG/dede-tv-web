@@ -56,6 +56,19 @@ pub fn submit_language(state: &Path, lang: crate::i18n::Lang) -> std::io::Result
     Ok(id)
 }
 
+/// One of the offered zones (timezone::CHOICES); checked again as root.
+pub fn submit_timezone(state: &Path, zone: &str) -> std::io::Result<String> {
+    let id = random_token()[..32].to_string();
+    let request = json!({"id": id, "kind": "timezone", "zone": zone});
+    let dir = state.join("requests");
+    fs::create_dir_all(&dir)?;
+    write_private(
+        &dir.join(format!("{id}.json")),
+        request.to_string().as_bytes(),
+    )?;
+    Ok(id)
+}
+
 /// Addresses as typed; the root helper validates them (never logged here).
 pub fn submit_iptv(state: &Path, m3u: &str, epg: &str) -> std::io::Result<String> {
     let id = random_token()[..32].to_string();
