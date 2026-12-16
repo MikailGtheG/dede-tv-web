@@ -1,4 +1,5 @@
 //! Request handling, independent of the HTTP server library.
+use crate::ads;
 use crate::apply;
 use crate::audio;
 use crate::auth::{
@@ -44,6 +45,8 @@ pub struct Config {
     pub ui_config: PathBuf,
     /// The TV's time zone (dede-admin-apply, read by dede-timezone).
     pub timezone_config: PathBuf,
+    /// Ad breaks on own channels (dede-admin-apply, read by dede-virtual-sync).
+    pub ads_config: PathBuf,
     pub channels_config: PathBuf,
     pub iptv_config: PathBuf,
     pub remote_config: PathBuf,
@@ -517,6 +520,22 @@ impl App {
                 let rows = stats::summary(&stats::read(&self.config.stats_dir), now);
                 Response::html(200, html::stats(lang, csrf, &rows))
             }
+            ["ads"] => {
+                let settings = ads::read(&self.config.ads_config);
+                let channels: Vec<String> = self
+                    .channel_list()
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(|c| c.name)
+                    .collect();
+                let spots = ads::dir(&self.config.media_root)
+                    .and_then(|d| media::list(&d))
+                    .unwrap_or_default();
+                Response::html(
+                    200,
+                    html::ads(lang, csrf, &settings, &channels, &spots, notice),
+                )
+            }
             ["prayer"] => {
                 let config = prayer::read_config(&self.config.prayer_config);
                 let dir = &self.config.prayer_dir;
@@ -882,6 +901,47 @@ impl App {
                 Response::redirect(&format!("{back}?n=save-failed"))
             }
         }
+    }
+
+    /// Interval, the switched-on channels and a priority per spot.
+    fn ads_post(&self, request: &Request, form: &[(String, String)]) -> Response {
+        let Some(interval) = field(form, "interval")
+            .trim()
+            .parse::<u32>()
+            .ok()
+            .filter(|n| (1..=360).contains(n))
+        else {
+            return Response::redirect("/ads?n=ads-invalid");
+        };
+        let channels: Vec<String> = form
+            .iter()
+            .filter(|(k, _)| k == "channel")
+            .map(|(_, v)| v.clone())
+            .collect();
+        let spots = ads::dir(&self.config.media_root)
+            .and_then(|d| media::list(&d))
+            .unwrap_or_default();
+        let mut priorities = std::collections::BTreeMap::new();
+        for (i, spot) in spots.iter().enumerate() {
+            let value = field(form, &format!("prio_{i}"));
+            let Some(p) = value.parse::<u8>().ok().filter(|p| (1..=10).contains(p)) else {
+                continue;
+            };
+            if field(form, &format!("spot_{i}")) == spot.name {
+                priorities.insert(ads::stem(&spot.name).to_string(), p);
+            }
+        }
+        self.queued(
+            apply::submit_ads(&self.config.state_dir, interval, &channels, &priorities),
+            "/ads",
+            request,
+            "ad breaks",
+        )
+    }
+
+    /// Folder of the ad spots, for streaming uploads outside the lock.
+    pub fn ads_target(&self) -> Option<PathBuf> {
+        ads::dir(&self.config.media_root).ok()
     }
 
     /// The place comes as an id (typed, or chosen from the lists); its name
@@ -1326,6 +1386,29 @@ impl App {
         if parts.as_slice() == ["prayer"] {
             return self.prayer_post(request, form);
         }
+        if parts.as_slice() == ["ads"] {
+            return self.ads_post(request, form);
+        }
+        if parts.as_slice() == ["ads", "delete"] {
+            let deleted = ads::dir(&self.config.media_root)
+                .and_then(|d| media::delete(&d, field(form, "name")));
+            if deleted.is_err() {
+                return Response::redirect("/ads?n=save-failed");
+            }
+            // The TV must stop scheduling the spot: apply the settings again.
+            let s = ads::read(&self.config.ads_config);
+            return self.queued(
+                apply::submit_ads(
+                    &self.config.state_dir,
+                    s.interval_min,
+                    &s.channels,
+                    &s.priorities,
+                ),
+                "/ads",
+                request,
+                "ad spot removal",
+            );
+        }
         if parts.as_slice() == ["prayer", "test"] {
             return match fs::write(self.config.runtime_dir.join("ezan-test"), b"test\n") {
                 Ok(()) => Response::redirect("/prayer?n=ezan-test"),
@@ -1760,6 +1843,8 @@ fn notice_from_query(query: &str) -> Option<Notice> {
         "ezan-test" => Some(Notice::Ok(Text::PrayerTestPlayed)),
         "ezan-saved" => Some(Notice::Ok(Text::PrayerEzanSaved)),
         "ezan-bad" => Some(Notice::Error(Text::PrayerEzanBad)),
+        "spot-deleted" => Some(Notice::Ok(Text::AdsDeleted)),
+        "ads-invalid" => Some(Notice::Error(Text::AdsInvalid)),
         _ => None,
     }
 }
@@ -1900,6 +1985,7 @@ mod tests {
             runtime_dir: dir.join("run"),
             ui_config: dir.join("ui.conf"),
             timezone_config: dir.join("timezone"),
+            ads_config: dir.join("ads.json"),
             channels_config: dir.join("virtual-channels.conf"),
             iptv_config: dir.join("iptv.conf"),
             remote_config: dir.join("remote.conf"),
@@ -2733,6 +2819,71 @@ mod tests {
             .read_dir()
             .unwrap()
             .any(|_| true));
+    }
+
+    #[test]
+    fn ad_spots_page_saves_settings_and_deletes() {
+        let mut f = fixture();
+        fs::write(
+            f.dir.join("virtual-channels.conf"),
+            "[Kara Murat TV]\nnumber = 3\nfolder = film\n",
+        )
+        .unwrap();
+        let (cookie, csrf) = signed_in(&mut f);
+        let page = text(&get(&mut f.app, "/ads", Some(&cookie)));
+        assert!(page.contains(r#"value="Kara Murat TV""#) && page.contains(r#"value="15""#));
+        let spots = f.dir.join("media/werbung");
+        assert!(spots.is_dir());
+        fs::write(spots.join("Bäcker.mp4"), b"x").unwrap();
+        fs::write(spots.join("Auto.mkv"), b"x").unwrap();
+        let page = text(&get(&mut f.app, "/ads", Some(&cookie)));
+        assert!(
+            page.contains(r#"name="prio_0""#) && page.contains(r#"<option value="5" selected>"#)
+        );
+        assert_eq!(
+            post(
+                &mut f.app,
+                "/ads",
+                &cookie,
+                &format!("csrf={csrf}&interval=0")
+            )
+            .status,
+            303
+        );
+        let body = format!(
+            "csrf={csrf}&interval=20&channel=Kara+Murat+TV&spot_0=Auto.mkv&prio_0=9&spot_1=B%C3%A4cker.mp4&prio_1=2"
+        );
+        let reply = post(&mut f.app, "/ads", &cookie, &body);
+        assert!(header(&reply, "Location").unwrap().ends_with("?back=/ads"));
+        let request = pending_request(&f);
+        assert_eq!(request["kind"], "ads");
+        assert_eq!(request["interval_min"], 20);
+        assert_eq!(request["channels"], serde_json::json!(["Kara Murat TV"]));
+        assert_eq!(
+            request["priorities"],
+            serde_json::json!({"Auto": 9, "Bäcker": 2})
+        );
+        fs::remove_dir_all(f.dir.join("state/requests")).unwrap();
+        assert_eq!(
+            post(&mut f.app, "/ads/delete", &cookie, "name=Auto.mkv").status,
+            403
+        );
+        let reply = post(
+            &mut f.app,
+            "/ads/delete",
+            &cookie,
+            &format!("csrf={csrf}&name=Auto.mkv"),
+        );
+        assert!(header(&reply, "Location").unwrap().ends_with("?back=/ads"));
+        assert!(!spots.join("Auto.mkv").exists());
+        assert_eq!(pending_request(&f)["kind"], "ads");
+        let reply = post(
+            &mut f.app,
+            "/ads/delete",
+            &cookie,
+            &format!("csrf={csrf}&name=..%2Fx.mp4"),
+        );
+        assert_eq!(header(&reply, "Location").unwrap(), "/ads?n=save-failed");
     }
 
     #[test]

@@ -117,6 +117,53 @@ fn upload(app: &Mutex<App>, mut request: tiny_http::Request, envelope: Request, 
     respond(request, failed(code));
 }
 
+/// One or more ad spots into the shared folder; back to the ads page.
+fn ads_upload(app: &Mutex<App>, mut request: tiny_http::Request, envelope: Request) {
+    let (csrf, dir, lang, kept) = {
+        let app = app.lock().unwrap();
+        let lang = app.lang_now();
+        let csrf = app.session_csrf(envelope.cookie.as_deref());
+        (csrf, app.ads_target(), lang, app.media_kept())
+    };
+    let (Some(csrf), true) = (csrf, same_origin(&envelope)) else {
+        return respond(request, Response::forbidden(html::rejected(lang)));
+    };
+    let Some(dir) = dir else {
+        return respond(request, redirect("/ads?n=failed".into()));
+    };
+    if !kept
+        && request
+            .body_length()
+            .is_none_or(|n| n as u64 > LIVE_UPLOAD_MAX)
+    {
+        let _ = std::io::copy(request.as_reader(), &mut std::io::sink());
+        return respond(request, redirect("/ads?n=needs-install".into()));
+    }
+    let Some(boundary) = header(&request, "Content-Type").and_then(|t| media::boundary(&t)) else {
+        return respond(request, Response::forbidden(html::rejected(lang)));
+    };
+    let code = match media::receive(request.as_reader(), &boundary, &csrf, &dir) {
+        Ok(stored) => {
+            eprintln!(
+                "dede-tv-admin: {} ad spot(s) uploaded from {}",
+                stored.len(),
+                envelope.remote
+            );
+            "uploaded"
+        }
+        Err(media::UploadError::Forbidden) => {
+            return respond(request, Response::forbidden(html::rejected(lang)))
+        }
+        Err(media::UploadError::BadName) => "bad-name",
+        Err(media::UploadError::Exists) => "exists",
+        Err(e) => {
+            eprintln!("dede-tv-admin: ad spot upload failed: {e:?}");
+            "failed"
+        }
+    };
+    respond(request, redirect(format!("/ads?n={code}")));
+}
+
 /// Today's date (UTC) as YYYY-MM-DD, for the backup's file name.
 fn today() -> String {
     let days = std::time::SystemTime::now()
@@ -356,6 +403,9 @@ fn serve(app: &Mutex<App>, mut request: tiny_http::Request) {
     if envelope.method == "POST" && envelope.path == "/prayer/ezan" {
         return ezan_upload(app, request, envelope);
     }
+    if envelope.method == "POST" && envelope.path == "/ads/upload" {
+        return ads_upload(app, request, envelope);
+    }
     if envelope.method == "GET" && envelope.path == "/cameras/clip" {
         return camera_clip(app, request, &envelope);
     }
@@ -388,6 +438,7 @@ fn main() {
         state_dir: PathBuf::from(setting("DEDE_ADMIN_STATE", "/var/lib/dede-tv-admin")),
         runtime_dir: PathBuf::from(setting("DEDE_ADMIN_RUNTIME", "/run/dede-tv-admin")),
         ui_config: PathBuf::from(setting("DEDE_UI_CONFIG", "/etc/dede-tv/ui.conf")),
+        ads_config: PathBuf::from(setting("DEDE_ADS_CONFIG", "/etc/dede-tv/ads.json")),
         timezone_config: PathBuf::from(setting("DEDE_TIMEZONE_CONFIG", "/etc/dede-tv/timezone")),
         channels_config: PathBuf::from(setting(
             "DEDE_CHANNELS_CONFIG",
