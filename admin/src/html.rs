@@ -1083,13 +1083,16 @@ pub fn language(lang: Lang, csrf: &str, zone: &str, clock: &str) -> String {
         clock = escape(clock),
         zones = crate::timezone::CHOICES
             .iter()
-            .map(|(value, city)| format!(
-                r#"<option value="{value}"{selected}>{city} ({value})</option>"#,
-                value = escape(value),
-                selected = if *value == zone { " selected" } else { "" },
-                city = escape(city),
-            ))
-            .collect::<String>(),
+            .fold(String::new(), |mut out, (value, city)| {
+                let _ = write!(
+                    out,
+                    r#"<option value="{value}"{selected}>{city} ({value})</option>"#,
+                    value = escape(value),
+                    selected = if *value == zone { " selected" } else { "" },
+                    city = escape(city),
+                );
+                out
+            }),
     );
     page(lang, Text::LanguageTitle, &logout_form(lang, csrf), &body)
 }
