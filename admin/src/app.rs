@@ -939,6 +939,23 @@ impl App {
         )
     }
 
+    /// Apply the saved ad settings again, so the TV picks up the spots as
+    /// they are now in the folder (after an upload or a removal).
+    pub fn send_ads(&self, request: &Request, what: &str) -> Response {
+        let s = ads::read(&self.config.ads_config);
+        self.queued(
+            apply::submit_ads(
+                &self.config.state_dir,
+                s.interval_min,
+                &s.channels,
+                &s.priorities,
+            ),
+            "/ads",
+            request,
+            what,
+        )
+    }
+
     /// Folder of the ad spots, for streaming uploads outside the lock.
     pub fn ads_target(&self) -> Option<PathBuf> {
         ads::dir(&self.config.media_root).ok()
@@ -1396,18 +1413,7 @@ impl App {
                 return Response::redirect("/ads?n=save-failed");
             }
             // The TV must stop scheduling the spot: apply the settings again.
-            let s = ads::read(&self.config.ads_config);
-            return self.queued(
-                apply::submit_ads(
-                    &self.config.state_dir,
-                    s.interval_min,
-                    &s.channels,
-                    &s.priorities,
-                ),
-                "/ads",
-                request,
-                "ad spot removal",
-            );
+            return self.send_ads(request, "ad spot removal");
         }
         if parts.as_slice() == ["prayer", "test"] {
             return match fs::write(self.config.runtime_dir.join("ezan-test"), b"test\n") {
@@ -2884,6 +2890,30 @@ mod tests {
             &format!("csrf={csrf}&name=..%2Fx.mp4"),
         );
         assert_eq!(header(&reply, "Location").unwrap(), "/ads?n=save-failed");
+        // After an upload the saved settings go to the TV again.
+        fs::write(
+            f.dir.join("ads.json"),
+            r#"{"interval_min":12,"channels":["Kara Murat TV"],"priorities":{"Bäcker":7}}"#,
+        )
+        .unwrap();
+        let envelope = Request {
+            method: "POST".into(),
+            path: "/ads/upload".into(),
+            query: String::new(),
+            host: Some("tv:8080".into()),
+            origin: Some("http://tv:8080".into()),
+            cookie: Some(cookie.clone()),
+            remote: "192.168.1.5".parse().unwrap(),
+            body: Vec::new(),
+        };
+        let reply = f.app.send_ads(&envelope, "ad spot upload");
+        assert!(header(&reply, "Location").unwrap().ends_with("?back=/ads"));
+        let request = pending_request(&f);
+        assert_eq!(
+            (request["kind"].as_str(), request["interval_min"].as_u64()),
+            (Some("ads"), Some(12))
+        );
+        assert_eq!(request["priorities"], serde_json::json!({"Bäcker": 7}));
     }
 
     #[test]

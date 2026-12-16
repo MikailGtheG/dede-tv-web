@@ -149,7 +149,9 @@ fn ads_upload(app: &Mutex<App>, mut request: tiny_http::Request, envelope: Reque
                 stored.len(),
                 envelope.remote
             );
-            "uploaded"
+            // Without this the TV would only play new spots after a restart.
+            let reply = app.lock().unwrap().send_ads(&envelope, "ad spot upload");
+            return respond(request, reply);
         }
         Err(media::UploadError::Forbidden) => {
             return respond(request, Response::forbidden(html::rejected(lang)))
