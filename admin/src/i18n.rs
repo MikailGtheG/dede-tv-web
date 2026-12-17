@@ -114,6 +114,19 @@ pub enum Text {
     LanguageTitle,
     LanguageIntro,
     TimezoneTitle,
+    AdsTitle,
+    AdsIntro,
+    AdsInterval,
+    AdsChannels,
+    AdsSpots,
+    AdsPriority,
+    AdsPriorityHint,
+    AdsNone,
+    AdsUpload,
+    AdsDrop,
+    AdsUploadHint,
+    AdsDeleted,
+    AdsInvalid,
     TimezoneIntro,
     TimezoneNow,
     IptvTitle,
@@ -685,6 +698,58 @@ pub fn t(lang: Lang, text: Text) -> &'static str {
         (Lang::De, LanguageTitle) => "Sprache und Uhrzeit",
         (Lang::Tr, LanguageTitle) => "Dil ve saat",
         (Lang::En, LanguageTitle) => "Language and time",
+
+        (Lang::De, AdsTitle) => "Werbespots",
+        (Lang::Tr, AdsTitle) => "Reklamlar",
+        (Lang::En, AdsTitle) => "Ad spots",
+
+        (Lang::De, AdsIntro) => "Eigene Spots laufen auf den angehakten eigenen Sendern im Film: nach jeweils so vielen Minuten ein Spot, danach geht der Film genau dort weiter. Im Programm erscheinen sie nicht. Der Fernseher startet beim Speichern kurz neu.",
+        (Lang::Tr, AdsIntro) => "Kendi reklamlarınız işaretli kendi kanallarınızda film arasında oynar: belirtilen dakikada bir reklam, ardından film kaldığı yerden devam eder. Yayın akışında görünmezler. Kaydedince televizyon kısa süre yeniden başlar.",
+        (Lang::En, AdsIntro) => "Your own spots play on the ticked own channels during films: one spot after every so many minutes, then the film continues exactly where it stopped. They do not appear in the guide. The TV restarts briefly when you save.",
+
+        (Lang::De, AdsInterval) => "Ein Spot nach jeweils … Minuten Film",
+        (Lang::Tr, AdsInterval) => "Her … dakika filmde bir reklam",
+        (Lang::En, AdsInterval) => "One spot after every … minutes of film",
+
+        (Lang::De, AdsChannels) => "Sender mit Werbung",
+        (Lang::Tr, AdsChannels) => "Reklamlı kanallar",
+        (Lang::En, AdsChannels) => "Channels with ads",
+
+        (Lang::De, AdsSpots) => "Spots",
+        (Lang::Tr, AdsSpots) => "Reklamlar",
+        (Lang::En, AdsSpots) => "Spots",
+
+        (Lang::De, AdsPriority) => "Priorität",
+        (Lang::Tr, AdsPriority) => "Öncelik",
+        (Lang::En, AdsPriority) => "Priority",
+
+        (Lang::De, AdsPriorityHint) => "Priorität 1–10: Ein Spot mit 10 kommt zehnmal so oft wie einer mit 1. Die Auswahl ist zufällig.",
+        (Lang::Tr, AdsPriorityHint) => "Öncelik 1–10: 10 olan bir reklam, 1 olandan on kat daha sık gelir. Seçim rastgeledir.",
+        (Lang::En, AdsPriorityHint) => "Priority 1–10: a spot with 10 comes ten times as often as one with 1. The choice is random.",
+
+        (Lang::De, AdsNone) => "Noch keine Spots.",
+        (Lang::Tr, AdsNone) => "Henüz reklam yok.",
+        (Lang::En, AdsNone) => "No spots yet.",
+
+        (Lang::De, AdsUpload) => "Spot hochladen",
+        (Lang::Tr, AdsUpload) => "Reklam yükle",
+        (Lang::En, AdsUpload) => "Upload a spot",
+
+        (Lang::De, AdsDrop) => "Videodateien auswählen",
+        (Lang::Tr, AdsDrop) => "Video dosyaları seçin",
+        (Lang::En, AdsDrop) => "Choose video files",
+
+        (Lang::De, AdsUploadHint) => "Höchstens 10 Minuten je Spot. Neue Spots laufen nach dem nächsten Speichern oben.",
+        (Lang::Tr, AdsUploadHint) => "Reklam başına en fazla 10 dakika. Yeni reklamlar yukarıda bir sonraki kayıttan sonra oynar.",
+        (Lang::En, AdsUploadHint) => "At most 10 minutes per spot. New spots play after the next save above.",
+
+        (Lang::De, AdsDeleted) => "Spot gelöscht. Nach dem nächsten Speichern läuft er nicht mehr.",
+        (Lang::Tr, AdsDeleted) => "Reklam silindi. Bir sonraki kayıttan sonra artık oynamaz.",
+        (Lang::En, AdsDeleted) => "Spot deleted. It stops after the next save.",
+
+        (Lang::De, AdsInvalid) => "Bitte eine Minutenzahl von 1 bis 360 eingeben.",
+        (Lang::Tr, AdsInvalid) => "Lütfen 1 ile 360 arasında bir dakika girin.",
+        (Lang::En, AdsInvalid) => "Please enter 1 to 360 minutes.",
 
         (Lang::De, TimezoneTitle) => "Zeitzone",
         (Lang::Tr, TimezoneTitle) => "Saat dilimi",

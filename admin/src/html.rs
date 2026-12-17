@@ -566,6 +566,104 @@ pub fn cameras(
     page(lang, Text::CamTitle, &logout_form(lang, csrf), &body)
 }
 
+/// Ad spots for own channels: interval, channels with ads, spots with
+/// their priority, and the upload.
+pub fn ads(
+    lang: Lang,
+    csrf: &str,
+    settings: &crate::ads::Settings,
+    channels: &[String],
+    spots: &[crate::media::Film],
+    message: Option<Notice>,
+) -> String {
+    let tx = |text| escape(t(lang, text));
+    let mut choices = String::new();
+    for name in channels {
+        let _ = write!(
+            choices,
+            r#"<label class="choice"><input type="checkbox" name="channel" value="{v}"{c}> {v}</label>"#,
+            v = escape(name),
+            c = if settings.channels.contains(name) {
+                " checked"
+            } else {
+                ""
+            },
+        );
+    }
+    if choices.is_empty() {
+        choices = format!(r#"<p class="empty">{}</p>"#, tx(Text::NoChannels));
+    }
+    let mut rows = String::new();
+    for (i, spot) in spots.iter().enumerate() {
+        let current = settings
+            .priorities
+            .get(crate::ads::stem(&spot.name))
+            .copied()
+            .unwrap_or(crate::ads::DEFAULT_PRIORITY);
+        let options = (1..=10u8).fold(String::new(), |mut out, p| {
+            let _ = write!(
+                out,
+                r#"<option value="{p}"{}>{p}</option>"#,
+                if p == current { " selected" } else { "" }
+            );
+            out
+        });
+        let _ = write!(
+            rows,
+            r#"<div class="row film"><span class="title">{name}<span class="size">{mb} MB</span></span><span class="actions">{spot}<select name="prio_{i}" aria-label="{prio}" title="{prio}">{options}</select><button class="link" type="submit" formaction="/ads/delete" name="name" value="{name}">{delete}</button></span></div>"#,
+            name = escape(&spot.name),
+            mb = spot.bytes.div_ceil(1024 * 1024),
+            spot = hidden(&format!("spot_{i}"), &spot.name),
+            prio = tx(Text::AdsPriority),
+            delete = tx(Text::Delete),
+        );
+    }
+    if rows.is_empty() {
+        rows = format!(r#"<p class="empty">{}</p>"#, tx(Text::AdsNone));
+    }
+    let body = format!(
+        r#"<p><a href="/">← {back}</a></p>
+<h1>{title}</h1>
+<p>{intro}</p>
+{notice}
+<form method="post" action="/ads">
+{token}
+<label for="interval">{interval}</label>
+<input id="interval" name="interval" type="number" min="1" max="360" inputmode="numeric" value="{minutes}" required>
+<h2>{channels_title}</h2>
+{choices}
+<h2>{spots_title}</h2>
+<p class="hint">{prio_hint}</p>
+<div class="rows films">{rows}</div>
+<button type="submit">{save}</button>
+</form>
+<h2>{upload_title}</h2>
+<form method="post" action="/ads/upload" enctype="multipart/form-data">
+{token}
+<label class="drop"><span class="drop-title">{drop}</span>
+<input type="file" name="film" accept="video/*,.mkv,.ts,.m4v,.webm,.avi,.mov" multiple required></label>
+<p class="hint">{upload_hint}</p>
+<button type="submit">{upload}</button>
+</form>"#,
+        back = tx(Text::Back),
+        title = tx(Text::AdsTitle),
+        intro = tx(Text::AdsIntro),
+        notice = notice(lang, message),
+        token = hidden("csrf", csrf),
+        interval = tx(Text::AdsInterval),
+        minutes = settings.interval_min,
+        channels_title = tx(Text::AdsChannels),
+        spots_title = tx(Text::AdsSpots),
+        prio_hint = tx(Text::AdsPriorityHint),
+        save = tx(Text::Save),
+        upload_title = tx(Text::AdsUpload),
+        drop = tx(Text::AdsDrop),
+        upload_hint = tx(Text::AdsUploadHint),
+        upload = tx(Text::AdsUpload),
+    );
+    page(lang, Text::AdsTitle, &logout_form(lang, csrf), &body)
+}
+
 /// Prayer times: the place (id, or chosen from country, state and place
 /// lists), the prayers with an Ezan, the Ezan file and the stored times.
 #[allow(clippy::too_many_arguments)]
@@ -2261,7 +2359,7 @@ pub fn home(lang: Lang, csrf: &str, message: Option<Notice>) -> String {
         escape(t(lang, Text::LogOut))
     );
     let body = format!(
-        "<h1>{}</h1>\n{}<p>{}</p>\n<nav class=\"rows\"><a class=\"row\" href=\"/tv\">{}</a><a class=\"row\" href=\"/lineup\">{}</a><a class=\"row\" href=\"/stats\">{}</a><a class=\"row\" href=\"/prayer\">{}</a><a class=\"row\" href=\"/cameras\">{}</a><a class=\"row\" href=\"/channels\">{}</a><a class=\"row\" href=\"/iptv\">{}</a><a class=\"row\" href=\"/remote\">{}</a><a class=\"row\" href=\"/controls\">{}</a><a class=\"row\" href=\"/language\">{}</a><a class=\"row\" href=\"/updates\">{}</a><a class=\"row\" href=\"/system\">{}</a></nav>",
+        "<h1>{}</h1>\n{}<p>{}</p>\n<nav class=\"rows\"><a class=\"row\" href=\"/tv\">{}</a><a class=\"row\" href=\"/lineup\">{}</a><a class=\"row\" href=\"/stats\">{}</a><a class=\"row\" href=\"/prayer\">{}</a><a class=\"row\" href=\"/ads\">{}</a><a class=\"row\" href=\"/cameras\">{}</a><a class=\"row\" href=\"/channels\">{}</a><a class=\"row\" href=\"/iptv\">{}</a><a class=\"row\" href=\"/remote\">{}</a><a class=\"row\" href=\"/controls\">{}</a><a class=\"row\" href=\"/language\">{}</a><a class=\"row\" href=\"/updates\">{}</a><a class=\"row\" href=\"/system\">{}</a></nav>",
         escape(t(lang, Text::HomeTitle)),
         notice(lang, message),
         escape(t(lang, Text::HomeIntro)),
@@ -2269,6 +2367,7 @@ pub fn home(lang: Lang, csrf: &str, message: Option<Notice>) -> String {
         escape(t(lang, Text::LineupTitle)),
         escape(t(lang, Text::StatsTitle)),
         escape(t(lang, Text::PrayerTitle)),
+        escape(t(lang, Text::AdsTitle)),
         escape(t(lang, Text::CamTitle)),
         escape(t(lang, Text::ChannelsTitle)),
         escape(t(lang, Text::IptvTitle)),

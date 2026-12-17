@@ -225,6 +225,19 @@ pub fn submit_prayer(
     )
 }
 
+pub fn submit_ads(
+    state: &Path,
+    interval_min: u32,
+    channels: &[String],
+    priorities: &std::collections::BTreeMap<String, u8>,
+) -> std::io::Result<String> {
+    queue(
+        state,
+        json!({"kind": "ads", "interval_min": interval_min, "channels": channels,
+               "priorities": priorities}),
+    )
+}
+
 fn queue(state: &Path, mut request: Value) -> std::io::Result<String> {
     let id = random_token()[..32].to_string();
     request["id"] = json!(id);
