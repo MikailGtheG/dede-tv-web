@@ -191,7 +191,10 @@ pub fn channels(
         ));
     }
     if rows.is_empty() {
-        rows = format!("<p>{}</p>", escape(t(lang, Text::NoChannels)));
+        rows = format!(
+            r#"<p class="empty">{}</p>"#,
+            escape(t(lang, Text::NoChannels))
+        );
     }
     let body = format!(
         r#"<p><a href="/">← {back}</a></p>
@@ -838,9 +841,8 @@ fn media_status(lang: Lang, csrf: &str, m: &crate::optimize::Status) -> String {
     }
     if m.failed > 0 {
         lines.push(format!(
-            r#"<p class="hint">{} {}</p>"#,
-            m.failed,
-            escape(t(lang, Text::MediaFailed))
+            r#"<p class="hint">{}</p>"#,
+            escape(&t(lang, Text::MediaFailed).replace("{n}", &m.failed.to_string()))
         ));
     }
     if let Some(bytes) = m.saved_bytes {
@@ -856,7 +858,7 @@ fn media_status(lang: Lang, csrf: &str, m: &crate::optimize::Status) -> String {
             ));
         } else {
             lines.push(format!(
-                r#"<form method="post" action="/channels/recompress">{}<label><input type="checkbox" name="confirm" value="yes" required> {}</label><button type="submit">{}</button></form>"#,
+                r#"<form method="post" action="/channels/recompress">{}<label class="choice"><input type="checkbox" name="confirm" value="yes" required> {}</label><button type="submit">{}</button></form>"#,
                 hidden("csrf", csrf),
                 escape(t(lang, Text::MediaWarning)),
                 escape(t(lang, Text::MediaCompress))
@@ -1042,7 +1044,7 @@ pub fn channel(
     page(lang, Text::ChannelsTitle, &logout_form(lang, csrf), &body)
 }
 
-pub fn language(lang: Lang, csrf: &str) -> String {
+pub fn language(lang: Lang, csrf: &str, zone: &str, clock: &str) -> String {
     let mut options = String::new();
     for option in [Lang::De, Lang::Tr, Lang::En] {
         options.push_str(&format!(
@@ -1060,12 +1062,37 @@ pub fn language(lang: Lang, csrf: &str) -> String {
 {token}
 {options}
 <button type="submit">{save}</button>
+</form>
+<h2>{zone_title}</h2>
+<p>{zone_intro}</p>
+<p>{now} <strong>{clock}</strong></p>
+<form method="post" action="/timezone">
+{token}
+<label for="zone">{zone_title}</label>
+<select id="zone" name="zone">{zones}</select>
+<button type="submit">{save}</button>
 </form>"#,
         back = escape(t(lang, Text::Back)),
         title = escape(t(lang, Text::LanguageTitle)),
         intro = escape(t(lang, Text::LanguageIntro)),
         token = hidden("csrf", csrf),
         save = escape(t(lang, Text::Save)),
+        zone_title = escape(t(lang, Text::TimezoneTitle)),
+        zone_intro = escape(t(lang, Text::TimezoneIntro)),
+        now = escape(t(lang, Text::TimezoneNow)),
+        clock = escape(clock),
+        zones = crate::timezone::CHOICES
+            .iter()
+            .fold(String::new(), |mut out, (value, city)| {
+                let _ = write!(
+                    out,
+                    r#"<option value="{value}"{selected}>{city} ({value})</option>"#,
+                    value = escape(value),
+                    selected = if *value == zone { " selected" } else { "" },
+                    city = escape(city),
+                );
+                out
+            }),
     );
     page(lang, Text::LanguageTitle, &logout_form(lang, csrf), &body)
 }

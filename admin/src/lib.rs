@@ -17,5 +17,6 @@ pub mod optimize;
 pub mod prayer;
 pub mod remote;
 pub mod stats;
+pub mod timezone;
 pub mod tv;
 pub mod update;

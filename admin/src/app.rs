@@ -19,6 +19,7 @@ use crate::optimize;
 use crate::prayer;
 use crate::remote;
 use crate::stats;
+use crate::timezone;
 use crate::tv;
 use crate::update;
 use std::fs;
@@ -41,6 +42,8 @@ pub struct Config {
     pub state_dir: PathBuf,
     pub runtime_dir: PathBuf,
     pub ui_config: PathBuf,
+    /// The TV's time zone (dede-admin-apply, read by dede-timezone).
+    pub timezone_config: PathBuf,
     pub channels_config: PathBuf,
     pub iptv_config: PathBuf,
     pub remote_config: PathBuf,
@@ -323,6 +326,11 @@ impl App {
                 .into_bytes();
         }
         reply
+    }
+
+    fn language_page(&self, lang: Lang, csrf: &str) -> String {
+        let zone = timezone::current(&self.config.timezone_config);
+        html::language(lang, csrf, &zone, &timezone::local_clock())
     }
 
     fn controls_page(
@@ -646,7 +654,7 @@ impl App {
                 )
             }
             ["tv"] => Response::html(200, html::tv(lang, csrf, notice)),
-            ["language"] => Response::html(200, html::language(lang, csrf)),
+            ["language"] => Response::html(200, self.language_page(lang, csrf)),
             ["controls"] => {
                 let state = controls::read(&self.config.remote_control_config);
                 Response::html(200, self.controls_page(lang, csrf, &state, notice))
@@ -1378,9 +1386,28 @@ impl App {
                 }
             };
         }
+        if parts.as_slice() == ["timezone"] {
+            let zone = field(form, "zone");
+            if !timezone::valid(zone) {
+                return Response::html(400, self.language_page(lang, csrf));
+            }
+            return match apply::submit_timezone(&self.config.state_dir, zone) {
+                Ok(id) => {
+                    eprintln!(
+                        "dede-tv-admin: time zone {zone} requested from {}",
+                        request.remote
+                    );
+                    Response::redirect(&format!("/apply/{id}?back=/language"))
+                }
+                Err(e) => {
+                    eprintln!("dede-tv-admin: cannot queue change: {e}");
+                    Response::html(500, self.language_page(lang, csrf))
+                }
+            };
+        }
         if parts.as_slice() == ["language"] {
             let Some(choice) = Lang::parse(field(form, "language")) else {
-                return Response::html(400, html::language(lang, csrf));
+                return Response::html(400, self.language_page(lang, csrf));
             };
             return match apply::submit_language(&self.config.state_dir, choice) {
                 Ok(id) => {
@@ -1393,7 +1420,7 @@ impl App {
                 }
                 Err(e) => {
                     eprintln!("dede-tv-admin: cannot queue change: {e}");
-                    Response::html(500, html::language(lang, csrf))
+                    Response::html(500, self.language_page(lang, csrf))
                 }
             };
         }
@@ -1872,6 +1899,7 @@ mod tests {
             state_dir: dir.join("state"),
             runtime_dir: dir.join("run"),
             ui_config: dir.join("ui.conf"),
+            timezone_config: dir.join("timezone"),
             channels_config: dir.join("virtual-channels.conf"),
             iptv_config: dir.join("iptv.conf"),
             remote_config: dir.join("remote.conf"),
@@ -2708,6 +2736,38 @@ mod tests {
     }
 
     #[test]
+    fn time_zone_is_offered_and_requested() {
+        let mut f = fixture();
+        let (cookie, csrf) = signed_in(&mut f);
+        let page = text(&get(&mut f.app, "/language", Some(&cookie)));
+        assert!(page.contains(r#"<option value="Europe/Berlin" selected>"#));
+        assert!(page.contains(r#"action="/timezone""#));
+        for bad in ["Mars/Olympus", "Europe%2F..%2Fetc", ""] {
+            let body = format!("csrf={csrf}&zone={bad}");
+            assert_eq!(post(&mut f.app, "/timezone", &cookie, &body).status, 400);
+        }
+        assert_eq!(
+            post(&mut f.app, "/timezone", &cookie, "zone=Europe%2FIstanbul").status,
+            403
+        );
+        let reply = post(
+            &mut f.app,
+            "/timezone",
+            &cookie,
+            &format!("csrf={csrf}&zone=Europe%2FIstanbul"),
+        );
+        assert!(header(&reply, "Location")
+            .unwrap()
+            .ends_with("?back=/language"));
+        let request = pending_request(&f);
+        assert_eq!(request["kind"], "timezone");
+        assert_eq!(request["zone"], "Europe/Istanbul");
+        fs::write(f.dir.join("timezone"), "Europe/Istanbul\n").unwrap();
+        let page = text(&get(&mut f.app, "/language", Some(&cookie)));
+        assert!(page.contains(r#"<option value="Europe/Istanbul" selected>"#));
+    }
+
+    #[test]
     fn language_page_requests_the_change() {
         let mut f = fixture();
         let (cookie, csrf) = signed_in(&mut f);
@@ -2793,7 +2853,7 @@ mod tests {
         .unwrap();
         let page = text(&get(&mut f.app, "/channels", Some(&cookie)));
         assert!(page.contains("H.264 über die Grafikkarte"));
-        assert!(page.contains("1 / 4 Filmen fertig"));
+        assert!(page.contains("1 / 4 Filme fertig"));
         assert!(page.contains("&lt;Ders&gt;.mkv – 50 % (pausiert"));
     }
 
