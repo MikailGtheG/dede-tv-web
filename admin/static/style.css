@@ -106,11 +106,14 @@ label.folder input{display:none}
 .queue li:last-child{border-bottom:0}
 .queue .name{overflow-wrap:anywhere}
 .queue .state{grid-row:1;grid-column:2;font-size:.8125rem;color:var(--secondary);text-align:right}
-.queue progress{grid-column:1/-1;width:100%;height:.25rem;appearance:none;-webkit-appearance:none;border:0;border-radius:1rem;
+progress{display:block;width:100%;height:.25rem;appearance:none;-webkit-appearance:none;border:0;border-radius:1rem;
   background:var(--fill);overflow:hidden;accent-color:var(--tint)}
-.queue progress::-webkit-progress-bar{background:var(--fill)}
-.queue progress::-webkit-progress-value{background:var(--tint);border-radius:1rem}
-.queue progress::-moz-progress-bar{background:var(--tint)}
+progress::-webkit-progress-bar{background:var(--fill)}
+progress::-webkit-progress-value{background:var(--tint);border-radius:1rem}
+progress::-moz-progress-bar{background:var(--tint)}
+.queue progress{grid-column:1/-1}
+/* On the text line of its section, as wide as the text (film optimiser). */
+h2~progress{width:calc(100% - 2rem);margin:.5rem 1rem .75rem}
 .queue .done .state{color:var(--green)}
 .queue .failed .state{color:var(--red)}
 .queue .skipped{opacity:.55}
