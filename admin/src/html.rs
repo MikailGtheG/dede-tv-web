@@ -929,7 +929,7 @@ fn media_status(lang: Lang, csrf: &str, m: &crate::optimize::Status) -> String {
             ""
         };
         lines.push(format!(
-            r#"<p>{} {} – {:.0} % {}</p><progress max="100" value="{:.0}"></progress>"#,
+            r#"<p>{} {} – {:.1} % {}</p><progress max="100" value="{:.1}"></progress>"#,
             escape(t(lang, Text::MediaNow)),
             escape(name),
             progress * 100.0,

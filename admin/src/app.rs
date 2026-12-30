@@ -3035,7 +3035,7 @@ mod tests {
         let page = text(&get(&mut f.app, "/channels", Some(&cookie)));
         assert!(page.contains("H.264 über die Grafikkarte"));
         assert!(page.contains("1 / 4 Filme fertig"));
-        assert!(page.contains("&lt;Ders&gt;.mkv – 50 % (pausiert"));
+        assert!(page.contains("&lt;Ders&gt;.mkv – 50.0 % (pausiert"));
     }
 
     #[test]
